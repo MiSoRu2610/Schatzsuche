@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Medikamentenlager</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2430;--mute:#667085;--line:#d9dde4;--accent:#0b7a75;--hit:#e8590c;--shelf:#cfd6df}
+@media (prefers-color-scheme:dark){:root{--bg:#14181f;--card:#1c222c;--ink:#e8ecf2;--mute:#97a1b0;--line:#323a47;--accent:#3fc1b9;--hit:#ff922b;--shelf:#3a4454}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:12px}
+h1{font-size:18px;margin:4px 0 10px}
+h2{font-size:15px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+[hidden]{display:none!important}
+input,select,button{font:inherit;color:inherit}
+input[type=text],input[type=password],select{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+button{padding:9px 14px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:focus-visible,[tabindex]:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mute{color:var(--mute);font-size:13px}
+.res{list-style:none;margin:8px 0 0;padding:0}
+.res li button{width:100%;text-align:left;margin-top:6px}
+.res small{display:block;color:var(--mute)}
+svg{width:100%;height:auto;display:block}
+svg .shelf{cursor:pointer;stroke:var(--line);stroke-width:1.5}
+svg .shelf:hover{stroke:var(--accent);stroke-width:2.5}
+svg .hit{stroke:var(--hit);stroke-width:4;animation:pulse 1.2s ease-in-out infinite}
+svg.dim .shelf:not(.hit){opacity:.35}
+svg text{fill:var(--ink);font-size:11px;pointer-events:none}
+svg .lbl{fill:var(--mute)}
+@keyframes pulse{50%{stroke-opacity:.35}}
+.blocks{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
+.block{flex:1 1 280px;min-width:130px}
+.block.narrow{flex:1 1 130px}
+.cat{font-weight:600;min-height:1.4em}
+.grid{display:grid;gap:5px;margin-top:6px}
+.cell{min-height:66px;padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--shelf);text-align:left;overflow:hidden;font-size:11px;line-height:1.25}
+.cell b{display:block;font-size:11px}
+.cell.hit{border:3px solid var(--hit);background:color-mix(in srgb,var(--hit) 18%,var(--shelf))}
+.cell.sel{outline:3px solid var(--accent)}
+.cell span{display:block;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hdr{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.hdr select{flex:1 1 180px;width:auto}
+.axis{font-size:11px;color:var(--mute);margin:6px 0 0}
+ul.meds{margin:6px 0 0;padding-left:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Medikamentenlager Keller</h1>
+
+  <div class="card" id="lock">
+    <h2>Zugang</h2>
+    <p class="mute" id="lockinfo">Bitte Passwort eingeben.</p>
+    <form id="lockform">
+      <input type="password" id="pw" placeholder="Passwort" autocomplete="current-password" aria-label="Passwort">
+      <label class="mute" style="display:block;margin:8px 0"><input type="checkbox" id="remember"> Auf diesem Gerät merken</label>
+      <button class="primary" id="open" type="submit">Öffnen</button>
+    </form>
+    <p id="lockmsg" role="status" style="margin-bottom:0"></p>
+  </div>
+
+  <div id="app" hidden>
+    <div class="card">
+      <input type="text" id="q" placeholder="Medikament suchen …" autocomplete="off" aria-label="Medikament suchen">
+      <ul class="res" id="res"></ul>
+    </div>
+    <div class="card" id="main"></div>
+    <div class="card" id="detail" hidden></div>
+    <p class="mute" id="stand"></p>
+  </div>
+</div>
+
+<script>
+// ---- Layout (muss zur Bearbeiten-App passen) ----
+const GANGS=7, COLS=4, ROWS=5;
+const HL=3, HL_ROWS=3, HR_ROWS=5;
+const TALL=['HR4','HR3','HR2','HR1','HR5']; // Regal 1..5
+const gName=g=>g===1?'A':g===2?'B':String(g-2);
+const blocks={}, views={}, viewOrder=[];
+function addView(id,label,bl){views[id]={id,label,blocks:bl.map(b=>b.id)};bl.forEach(b=>blocks[b.id]=b);viewOrder.push(id);}
+for(let g=1;g<=GANGS;g++)for(const s of ['L','R']){
+  const id=`G${g}-${s}`, lab=`Gang ${gName(g)} ${s==='L'?'links':'rechts'}`;
+  addView(id,lab,[{id,label:lab,cols:COLS,rows:ROWS}]);
+}
+const hb=[];
+TALL.forEach((id,k)=>hb.push({id,label:`Hauptgang Regal ${k+1} (hoch)`,cols:1,rows:HR_ROWS}));
+for(let i=HL;i>=1;i--)hb.push({id:`HL${i}`,label:`Hauptgang Schrank ${HL+1-i} (klein)`,cols:1,rows:HL_ROWS});
+addView('HG','Hauptgang-Regale',hb);
+
+// ---- Entschlüsselung ----
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function deriveKey(pw,salt,iter){
+  const m=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['decrypt']);
+}
+async function decryptPkg(pkg,pw){
+  const k=await deriveKey(pw,unb64(pkg.salt),pkg.iter);
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(pkg.iv)},k,unb64(pkg.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+
+// ---- Hilfen ----
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const norm=s=>s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+const parse=id=>{const m=id.match(/^(.*)-(\d+)-(\d+)$/);return{block:m[1],col:+m[2],row:+m[3]}};
+function locLabel(id){const p=parse(id),b=blocks[p.block];return `${b.label}${b.cols>1?` · Spalte ${p.col}`:''} · Fach ${p.row} (von oben)`}
+function hue(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h}
+let state={cats:{},cells:{}}, view='top', sel=null, q='', hits=[];
+function fillFor(id){const c=state.cats[id];return c?`hsl(${hue(c)} 55% 60% / .6)`:'var(--shelf)'}
+const hitCells=()=>new Set(hits.map(h=>h.cell));
+const hitBlocks=()=>new Set(hits.map(h=>parse(h.cell).block));
+
+// ---- Draufsicht ----
+function renderTop(){
+  const hbk=hitBlocks(), dim=q&&hbk.size?' dim':'';
+  const cls=id=>'shelf'+(hbk.has(id)?' hit':'');
+  const catTxt=(id,x,y)=>{const c=state.cats[id];return c?`<text transform="translate(${x},${y}) rotate(-90)" text-anchor="middle" font-size="10">${esc(c.length>26?c.slice(0,25)+'…':c)}</text>`:''};
+  const SW=32, WW=26, P=SW*2+WW, X0=(720-P*GANGS)/2, GY=30, GH=250, HY=328;
+  let s=`<svg viewBox="0 0 720 410" class="${dim}" role="group" aria-label="Draufsicht">`;
+  for(let g=1;g<=GANGS;g++){
+    const x0=X0+(g-1)*P;
+    s+=`<text x="${x0+P/2}" y="${GY-10}" text-anchor="middle" class="lbl">Gang ${gName(g)}</text>`;
+    s+=`<rect x="${x0+SW}" y="${GY}" width="${WW}" height="${GH}" fill="var(--line)" opacity=".35" pointer-events="none"/>`;
+    for(const [sd,dx] of [['L',0],['R',SW+WW]]){
+      const id=`G${g}-${sd}`;
+      s+=`<rect class="${cls(id)}" data-view="${id}" tabindex="0" role="button" aria-label="${esc(blocks[id].label)}" x="${x0+dx}" y="${GY}" width="${SW}" height="${GH}" fill="${fillFor(id)}"/>`;
+      s+=catTxt(id,x0+dx+SW/2+4,GY+GH/2);
+    }
+  }
+  for(let g=0;g<=GANGS;g++){const x=X0+g*P;
+    s+=`<line x1="${x}" y1="${GY-4}" x2="${x}" y2="${GY+GH+4}" stroke="var(--ink)" stroke-width="5" stroke-linecap="round" pointer-events="none"/>`;}
+  s+=`<text x="360" y="312" text-anchor="middle" class="lbl">▼ Standpunkt Mitte: Regale vor dir, Gänge im Rücken</text>`;
+  for(let i=1;i<=HL;i++){const id=`HL${i}`,x=720-(24+(i-1)*100)-96;
+    s+=`<rect class="${cls(id)}" data-view="HG" tabindex="0" role="button" aria-label="${esc(blocks[id].label)}" x="${x}" y="${HY}" width="96" height="46" rx="3" fill="${fillFor(id)}"/>`;
+    s+=`<text x="${x+48}" y="${HY+27}" text-anchor="middle">${esc((state.cats[id]||'Schrank '+(HL+1-i)).slice(0,16))}</text>`;}
+  TALL.forEach((id,k)=>{const x=24+k*62;
+    s+=`<rect class="${cls(id)}" data-view="HG" tabindex="0" role="button" aria-label="${esc(blocks[id].label)}" x="${x}" y="${HY}" width="58" height="46" rx="3" fill="${fillFor(id)}"/>`;
+    s+=`<text x="${x+29}" y="${HY+27}" text-anchor="middle">${esc((state.cats[id]||'Regal '+(k+1)).slice(0,9))}</text>`;});
+  s+=`<text x="360" y="398" text-anchor="middle" class="lbl">Hauptgang-Regale</text></svg>`;
+  $('main').innerHTML=`<h2>Draufsicht</h2><p class="mute">Regal antippen für die Frontansicht. Farbe = Hauptkategorie. Dicke Linien trennen die Gänge.</p>${s}`;
+}
+
+// ---- Frontansicht (nur lesen) ----
+function renderView(){
+  const v=views[view], hc=hitCells();
+  const opts=['top',...viewOrder].map(id=>`<option value="${id}"${id===view?' selected':''}>${id==='top'?'← Draufsicht':esc(views[id].label)}</option>`).join('');
+  let h=`<div class="hdr"><button id="back">← Draufsicht</button><select id="vsel" aria-label="Ansicht wählen">${opts}</select></div><h2>${esc(v.label)}</h2><div class="blocks">`;
+  for(const bid of v.blocks){
+    const b=blocks[bid];
+    h+=`<div class="block${b.cols===1?' narrow':''}">`;
+    if(v.blocks.length>1)h+=`<div class="mute">${esc(b.label)}</div>`;
+    h+=`<div class="cat">${esc(state.cats[bid]||'')}</div><div class="grid" style="grid-template-columns:repeat(${b.cols},1fr)">`;
+    for(let r=1;r<=b.rows;r++)for(let c=1;c<=b.cols;c++){
+      const id=`${bid}-${c}-${r}`, d=state.cells[id]||{sub:'',meds:[]};
+      const cls='cell'+(hc.has(id)?' hit':'')+(sel===id?' sel':'');
+      h+=`<button class="${cls}" data-cell="${id}" aria-label="${esc(locLabel(id))}"><b>${esc(d.sub||'')}</b>${d.meds.slice(0,3).map(m=>`<span>${esc(m)}</span>`).join('')}${d.meds.length>3?`<span>+${d.meds.length-3} weitere</span>`:''}</button>`;
+    }
+    h+='</div></div>';
+  }
+  h+='</div><p class="axis">Spalte 1 = links, Fach 1 = oben (Blick auf das Regal). Fach antippen für alle Präparate.</p>';
+  $('main').innerHTML=h;
+}
+function renderDetail(){
+  const el=$('detail');
+  if(!sel||view==='top'){el.hidden=true;return}
+  const d=state.cells[sel]||{sub:'',meds:[]};
+  el.hidden=false;
+  el.innerHTML=`<h2>${esc(locLabel(sel))}</h2>`+(d.sub?`<div><b>${esc(d.sub)}</b></div>`:'')+(d.meds.length?`<ul class="meds">${d.meds.map(m=>`<li>${esc(m)}</li>`).join('')}</ul>`:'<p class="mute">Leer.</p>');
+}
+function render(){ if(view==='top')renderTop();else renderView(); renderDetail(); }
+
+function renderResults(){
+  const ul=$('res'), t=norm(q.trim()); hits=[];
+  if(t){for(const [id,d] of Object.entries(state.cells))for(const m of d.meds)if(norm(m).includes(t))hits.push({med:m,cell:id});}
+  if(!t){ul.innerHTML='';return}
+  ul.innerHTML=hits.length?hits.slice(0,12).map((h,i)=>`<li><button data-hit="${i}">${esc(h.med)}<small>${esc(locLabel(h.cell))}</small></button></li>`).join('')+(hits.length>12?`<li class="mute">… und ${hits.length-12} weitere</li>`:''):'<li class="mute">Nichts gefunden.</li>';
+}
+
+$('q').addEventListener('input',e=>{q=e.target.value;renderResults();render()});
+$('res').addEventListener('click',e=>{
+  const b=e.target.closest('[data-hit]');if(!b)return;
+  const h=hits[+b.dataset.hit], p=parse(h.cell);
+  view=p.block.startsWith('H')?'HG':p.block; sel=h.cell; render();
+  const el=document.querySelector(`[data-cell="${h.cell}"]`); if(el)el.scrollIntoView({block:'center',behavior:'smooth'});
+});
+$('main').addEventListener('click',e=>{
+  const sv=e.target.closest('[data-view]'); if(sv){view=sv.dataset.view;sel=null;render();window.scrollTo(0,0);return}
+  if(e.target.id==='back'){view='top';sel=null;render();return}
+  const c=e.target.closest('[data-cell]'); if(c){sel=c.dataset.cell;render();$('detail').scrollIntoView({behavior:'smooth',block:'nearest'})}
+});
+$('main').addEventListener('keydown',e=>{
+  if((e.key==='Enter'||e.key===' ')&&e.target.matches('svg [data-view]')){e.preventDefault();view=e.target.dataset.view;sel=null;render()}
+});
+$('main').addEventListener('change',e=>{ if(e.target.id==='vsel'){view=e.target.value;sel=null;render()} });
+
+// ---- Laden und Entsperren ----
+const KEY='medlager-viewer-pw';
+let pkg=null;
+function show(data){
+  state={cats:data.cats||{},cells:data.cells||{}};
+  $('lock').hidden=true; $('app').hidden=false;
+  if(data.published){try{$('stand').textContent='Stand: '+new Date(data.published).toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'})}catch(e){}}
+  render();
+}
+async function unlock(pw,fromSaved){
+  $('lockmsg').textContent='Wird geöffnet …';
+  try{
+    show(await decryptPkg(pkg,pw));
+    try{ if($('remember').checked&&!fromSaved)localStorage.setItem(KEY,pw) }catch(e){}
+  }catch(e){
+    $('lockmsg').textContent='Das Passwort stimmt nicht.';
+    if(fromSaved){try{localStorage.removeItem(KEY)}catch(_){}}
+  }
+}
+$('lockform').addEventListener('submit',e=>{e.preventDefault();if(pkg&&$('pw').value)unlock($('pw').value,false)});
+(async()=>{
+  try{
+    const r=await fetch('data.enc.json',{cache:'no-store'});
+    if(!r.ok)throw 0;
+    pkg=await r.json();
+    if(!pkg||!pkg.ct)throw 0;
+  }catch(e){
+    $('lockinfo').textContent='Es wurden noch keine Daten veröffentlicht.';
+    $('open').disabled=true; return;
+  }
+  let saved=null; try{saved=localStorage.getItem(KEY)}catch(e){}
+  if(saved)unlock(saved,true);
+})();
+</script>
+</body>
+</html>
