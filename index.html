@@ -62,7 +62,7 @@ ul.meds{margin:6px 0 0;padding-left:18px}
     <h2>Zugang</h2>
     <p class="mute" id="lockinfo">Bitte Passwort eingeben.</p>
     <form id="lockform">
-      <input type="password" id="pw" placeholder="Passwort" autocomplete="current-password" aria-label="Passwort">
+      <input type="password" id="pw" placeholder="Passwort" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Passwort">
       <label class="mute" style="display:block;margin:8px 0"><input type="checkbox" id="remember"> Auf diesem Gerät merken</label>
       <button class="primary" id="open" type="submit">Öffnen</button>
     </form>
@@ -213,27 +213,31 @@ function show(data){
   if(data.published){try{$('stand').textContent='Stand: '+new Date(data.published).toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'})}catch(e){}}
   render();
 }
+const flip=s=>s?(s[0]===s[0].toLowerCase()?s[0].toUpperCase():s[0].toLowerCase())+s.slice(1):s;
 async function unlock(pw,fromSaved){
   $('lockmsg').textContent='Wird geöffnet …';
-  try{
-    show(await decryptPkg(pkg,pw));
-    try{ if($('remember').checked&&!fromSaved)localStorage.setItem(KEY,pw) }catch(e){}
-  }catch(e){
-    $('lockmsg').textContent='Das Passwort stimmt nicht.';
-    if(fromSaved){try{localStorage.removeItem(KEY)}catch(_){}}
+  // Handy-Tastaturen schreiben gern den ersten Buchstaben groß oder hängen ein Leerzeichen an
+  const tries=[...new Set([pw,pw.trim(),flip(pw),flip(pw.trim())])];
+  for(const cand of tries){
+    try{
+      show(await decryptPkg(pkg,cand));
+      try{ if($('remember').checked&&!fromSaved)localStorage.setItem(KEY,cand) }catch(e){}
+      return;
+    }catch(e){}
   }
+  $('lockmsg').textContent='Das Passwort stimmt nicht. Bitte auf Groß- und Kleinschreibung und Leerzeichen achten.';
+  if(fromSaved){try{localStorage.removeItem(KEY)}catch(_){}}
 }
 $('lockform').addEventListener('submit',e=>{e.preventDefault();if(pkg&&$('pw').value)unlock($('pw').value,false)});
 (async()=>{
-  try{
-    const r=await fetch('data.enc.json',{cache:'no-store'});
-    if(!r.ok)throw 0;
-    pkg=await r.json();
-    if(!pkg||!pkg.ct)throw 0;
-  }catch(e){
-    $('lockinfo').textContent='Es wurden noch keine Daten veröffentlicht.';
-    $('open').disabled=true; return;
-  }
+  const fail=m=>{$('lockinfo').textContent=m;$('open').disabled=true};
+  if(!window.crypto||!crypto.subtle){fail('Dieser Browser kann die Entschlüsselung hier nicht ausführen. Bitte die Seite über https öffnen (den GitHub-Link).');return}
+  let r;
+  try{r=await fetch('data.enc.json',{cache:'no-store'})}catch(e){fail('Die Daten konnten nicht geladen werden. Bitte Internetverbindung prüfen und neu laden.');return}
+  if(r.status===404){fail('Die Datei data.enc.json wurde nicht gefunden. Sie muss im Hauptverzeichnis des Repositorys neben index.html liegen.');return}
+  if(!r.ok){fail('Die Daten konnten nicht geladen werden (Fehler '+r.status+').');return}
+  try{pkg=await r.json();if(!pkg||!pkg.ct||!pkg.salt||!pkg.iv)throw 0}
+  catch(e){fail('Die Datei data.enc.json ist unvollständig oder beschädigt. Bitte im Schatz-Creator den Text neu erzeugen und komplett einfügen.');return}
   let saved=null; try{saved=localStorage.getItem(KEY)}catch(e){}
   if(saved)unlock(saved,true);
 })();
