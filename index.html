@@ -98,6 +98,8 @@ for(let i=HL;i>=1;i--)hb.push({id:`HL${i}`,label:`Hauptgang Schrank ${HL+1-i} (k
 addView('HG','Hauptgang-Regale',hb);
 
 // ---- Entschlüsselung ----
+const normPw=s=>s.normalize('NFC').replace(/[\u2018\u2019\u201B]/g,"'").replace(/[\u201C\u201D\u201E]/g,'"').replace(/[\u2010-\u2015\u2212]/g,'-').replace(/\u2026/g,'...').replace(/[\u00A0\u2007\u202F]/g,' ');
+async function pwTag(pw){const h=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('tag:'+pw)));return [...h.slice(0,2)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 async function deriveKey(pw,salt,iter){
   const m=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
@@ -217,7 +219,8 @@ const flip=s=>s?(s[0]===s[0].toLowerCase()?s[0].toUpperCase():s[0].toLowerCase()
 async function unlock(pw,fromSaved){
   $('lockmsg').textContent='Wird geöffnet …';
   // Handy-Tastaturen schreiben gern den ersten Buchstaben groß oder hängen ein Leerzeichen an
-  const tries=[...new Set([pw,pw.trim(),flip(pw),flip(pw.trim())])];
+  const bases=[...new Set([pw,pw.trim(),normPw(pw),normPw(pw).trim()])];
+  const tries=[...new Set(bases.flatMap(b=>[b,flip(b)]))];
   for(const cand of tries){
     try{
       show(await decryptPkg(pkg,cand));
@@ -225,7 +228,8 @@ async function unlock(pw,fromSaved){
       return;
     }catch(e){}
   }
-  $('lockmsg').textContent='Das Passwort stimmt nicht. Bitte auf Groß- und Kleinschreibung und Leerzeichen achten.';
+  let tag='?';try{tag=await pwTag(normPw(pw).trim())}catch(e){}
+  $('lockmsg').textContent=`Das Passwort stimmt nicht. Bitte auf Groß- und Kleinschreibung und Leerzeichen achten. (Datei ${pkg.salt.slice(0,6)} · Eingabe ${tag} · ${pw.length} Zeichen)`;
   if(fromSaved){try{localStorage.removeItem(KEY)}catch(_){}}
 }
 $('lockform').addEventListener('submit',e=>{e.preventDefault();if(pkg&&$('pw').value)unlock($('pw').value,false)});
