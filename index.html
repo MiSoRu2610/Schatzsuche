@@ -77,6 +77,25 @@ ul.meds{margin:6px 0 0;padding-left:18px}
     </div>
     <div class="card" id="main"></div>
     <div class="card" id="detail" hidden></div>
+    <div class="card" id="fbcard">
+      <details id="fb">
+        <summary style="cursor:pointer;font-weight:600">Rückmeldung an die Admin</summary>
+        <p class="mute">Präparat fehlt, eine Funktion fehlt oder etwas stört? Schreib kurz auf, was dir aufgefallen ist.</p>
+        <select id="fbtype" aria-label="Art der Rückmeldung">
+          <option>Präparat nicht gefunden / fehlt</option>
+          <option>Präparat liegt woanders</option>
+          <option>Funktion fehlt</option>
+          <option>Etwas stört oder funktioniert nicht</option>
+          <option>Sonstiges</option>
+        </select>
+        <textarea id="fbtext" rows="4" placeholder="Deine Nachricht …" aria-label="Nachricht" style="width:100%;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font:inherit;color:inherit"></textarea>
+        <div class="row" style="margin-top:8px">
+          <button class="primary" id="fbsend">Nachricht senden</button>
+          <button id="fbcopy">Text kopieren</button>
+        </div>
+        <p class="mute" id="fbmsg" role="status"></p>
+      </details>
+    </div>
     <p class="mute" id="stand"></p>
     <p class="mute"><a href="creator.html" class="adminlnk" hidden>Bearbeiten (Admin)</a> <a href="#" id="logout">Abmelden</a></p>
   </div>
@@ -188,10 +207,34 @@ function renderResults(){
   const ul=$('res'), t=norm(q.trim()); hits=[];
   if(t){for(const [id,d] of Object.entries(state.cells))for(const m of d.meds)if(norm(m).includes(t))hits.push({med:m,cell:id});}
   if(!t){ul.innerHTML='';return}
-  ul.innerHTML=hits.length?hits.slice(0,12).map((h,i)=>`<li><button data-hit="${i}">${esc(h.med)}<small>${esc(locLabel(h.cell))}</small></button></li>`).join('')+(hits.length>12?`<li class="mute">… und ${hits.length-12} weitere</li>`:''):'<li class="mute">Nichts gefunden.</li>';
+  ul.innerHTML=hits.length?hits.slice(0,12).map((h,i)=>`<li><button data-hit="${i}">${esc(h.med)}<small>${esc(locLabel(h.cell))}</small></button></li>`).join('')+(hits.length>12?`<li class="mute">… und ${hits.length-12} weitere</li>`:''):'<li class="mute">Nichts gefunden.</li><li><button id="reportmiss">Fehlt das Präparat? Den Admin melden</button></li>';
 }
 
 $('q').addEventListener('input',e=>{q=e.target.value;renderResults();render()});
+
+// ---- Rückmeldung (über das Teilen-Menü des Handys) ----
+const fbBody=()=>`Schatzsuche – Rückmeldung\nArt: ${$('fbtype').value}\n${q.trim()?'Suchbegriff: '+q.trim()+'\n':''}\n${$('fbtext').value.trim()}`;
+$('res').addEventListener('click',e=>{
+  if(e.target.id!=='reportmiss')return;
+  $('fbtype').selectedIndex=0; $('fb').open=true;
+  $('fbcard').scrollIntoView({behavior:'smooth',block:'center'}); $('fbtext').focus();
+});
+$('fbsend').onclick=async()=>{
+  const msg=$('fbmsg');
+  if(!$('fbtext').value.trim()){msg.textContent='Bitte kurz aufschreiben, worum es geht.';return}
+  const text=fbBody();
+  if(navigator.share){
+    try{await navigator.share({title:'Schatzsuche – Rückmeldung',text});msg.textContent='Danke! Die Nachricht wurde weitergegeben.';$('fbtext').value='';return}
+    catch(err){if(err&&err.name==='AbortError'){msg.textContent='Abgebrochen.';return}}
+  }
+  try{await navigator.clipboard.writeText(text);msg.textContent='Dieses Gerät hat kein Teilen-Menü. Der Text ist kopiert, bitte in eine Nachricht an die Admin einfügen.'}
+  catch(err){$('fbtext').select();msg.textContent='Bitte den Text markieren, kopieren und an die Admin schicken.'}
+};
+$('fbcopy').onclick=async()=>{
+  const msg=$('fbmsg');
+  if(!$('fbtext').value.trim()){msg.textContent='Bitte erst etwas aufschreiben.';return}
+  try{await navigator.clipboard.writeText(fbBody());msg.textContent='Kopiert.'}catch(err){msg.textContent='Kopieren nicht möglich. Bitte den Text von Hand markieren.'}
+};
 $('res').addEventListener('click',e=>{
   const b=e.target.closest('[data-hit]');if(!b)return;
   const h=hits[+b.dataset.hit], p=parse(h.cell);
