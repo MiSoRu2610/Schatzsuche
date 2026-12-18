@@ -67,6 +67,7 @@ ul.meds{margin:6px 0 0;padding-left:18px}
       <button class="primary" id="open" type="submit">Öffnen</button>
     </form>
     <p id="lockmsg" role="status" style="margin-bottom:0"></p>
+    <p class="mute adminlnk" hidden style="margin-bottom:0"><a href="creator.html">Weiter zum Bearbeiten (Admin)</a></p>
   </div>
 
   <div id="app" hidden>
@@ -77,6 +78,7 @@ ul.meds{margin:6px 0 0;padding-left:18px}
     <div class="card" id="main"></div>
     <div class="card" id="detail" hidden></div>
     <p class="mute" id="stand"></p>
+    <p class="mute"><a href="creator.html" class="adminlnk" hidden>Bearbeiten (Admin)</a> <a href="#" id="logout">Abmelden</a></p>
   </div>
 </div>
 
@@ -216,6 +218,22 @@ function show(data){
   render();
 }
 const flip=s=>s?(s[0]===s[0].toLowerCase()?s[0].toUpperCase():s[0].toLowerCase())+s.slice(1):s;
+// Admin-Zugang: Das Admin-Passwort entschlüsselt den GitHub-Schlüssel (admin.enc.json) und öffnet den Schatz-Creator
+async function tryAdmin(tries){
+  let r; try{r=await fetch('admin.enc.json',{cache:'no-store'})}catch(e){return false}
+  if(!r.ok)return false;
+  let ap; try{ap=await r.json()}catch(e){return false}
+  for(const cand of tries){
+    try{
+      const a=await decryptPkg(ap,cand);
+      if(!a||!a.token||!a.repo)continue;
+      localStorage.setItem('schatz-gh',JSON.stringify({repo:a.repo,token:a.token,pw:a.pw,branch:a.branch||'main',path:a.path||'data.enc.json'}));
+      $('lockmsg').textContent='Admin erkannt. Der Schatz-Creator wird geöffnet …';
+      location.href='creator.html'; return true;
+    }catch(e){}
+  }
+  return false;
+}
 async function unlock(pw,fromSaved){
   $('lockmsg').textContent='Wird geöffnet …';
   // Handy-Tastaturen schreiben gern den ersten Buchstaben groß oder hängen ein Leerzeichen an
@@ -228,6 +246,7 @@ async function unlock(pw,fromSaved){
       return;
     }catch(e){}
   }
+  if(!fromSaved&&await tryAdmin(tries))return;
   let tag='?';try{tag=await pwTag(normPw(pw).trim())}catch(e){}
   $('lockmsg').textContent=`Das Passwort stimmt nicht. Bitte auf Groß- und Kleinschreibung und Leerzeichen achten. (Datei ${pkg.salt.slice(0,6)} · Eingabe ${tag} · ${pw.length} Zeichen)`;
   if(fromSaved){try{localStorage.removeItem(KEY)}catch(_){}}
@@ -245,6 +264,8 @@ $('lockform').addEventListener('submit',e=>{e.preventDefault();if(pkg&&$('pw').v
   let saved=null; try{saved=localStorage.getItem(KEY)}catch(e){}
   if(saved)unlock(saved,true);
 })();
+try{if(localStorage.getItem('schatz-gh'))document.querySelectorAll('.adminlnk').forEach(e=>e.hidden=false)}catch(e){}
+$('logout').addEventListener('click',e=>{e.preventDefault();try{localStorage.removeItem(KEY)}catch(_){}location.reload()});
 </script>
 </body>
 </html>

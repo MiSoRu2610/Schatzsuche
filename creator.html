@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schatz-Creator</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-title" content="Schatz-Creator">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2430;--mute:#667085;--line:#d9dde4;--accent:#0b7a75;--hit:#e8590c;--shelf:#cfd6df}
+@media (prefers-color-scheme:dark){:root{--bg:#14181f;--card:#1c222c;--ink:#e8ecf2;--mute:#97a1b0;--line:#323a47;--accent:#3fc1b9;--hit:#ff922b;--shelf:#3a4454}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:12px}
+h1{font-size:18px;margin:4px 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+input,textarea,select,button{font:inherit;color:inherit}
+input[type=text],textarea,select{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+textarea{min-height:110px;resize:vertical}
+button{padding:9px 14px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:focus-visible,[tabindex]:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.res{list-style:none;margin:8px 0 0;padding:0}
+.res li button{width:100%;text-align:left;margin-top:6px;border-color:var(--line)}
+.res small{display:block;color:var(--mute)}
+.mute{color:var(--mute);font-size:13px}
+svg{width:100%;height:auto;display:block}
+svg .shelf{cursor:pointer;stroke:var(--line);stroke-width:1.5}
+svg .shelf:hover{stroke:var(--accent);stroke-width:2.5}
+svg .hit{stroke:var(--hit);stroke-width:4;animation:pulse 1.2s ease-in-out infinite}
+svg.dim .shelf:not(.hit){opacity:.35}
+svg text{fill:var(--ink);font-size:11px;pointer-events:none}
+svg .lbl{fill:var(--mute)}
+@keyframes pulse{50%{stroke-opacity:.35}}
+.blocks{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
+.block{flex:1 1 280px;min-width:130px}
+.blocks.hscroll{flex-wrap:nowrap;overflow-x:auto;align-items:flex-end;scroll-snap-type:x proximity;padding-bottom:8px;-webkit-overflow-scrolling:touch}
+.blocks.hscroll .block{flex:0 0 150px;scroll-snap-align:start}
+.block.narrow{flex:1 1 130px}
+.grid{display:grid;gap:5px;margin-top:6px}
+.cell{min-height:66px;padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--shelf);text-align:left;overflow:hidden;font-size:11px;line-height:1.25}
+.cell b{display:block;font-size:11px}
+.cell.hit{border:3px solid var(--hit);background:color-mix(in srgb,var(--hit) 18%,var(--shelf))}
+.cell.sel{outline:3px solid var(--accent)}
+.cell span{display:block;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hdr{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.hdr select{flex:1 1 180px;width:auto}
+.cell{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.cell.moving{outline:3px dashed var(--hit);outline-offset:1px}
+button:disabled{opacity:.45;cursor:default}
+.banner{position:sticky;top:0;z-index:5;background:var(--accent);color:#fff;border-radius:12px;padding:10px 12px;margin-bottom:12px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.banner.move{background:var(--hit);color:#1d2430}
+.banner[hidden]{display:none}
+.banner button{background:rgba(255,255,255,.9);color:#1d2430;border-color:transparent}
+.axis{font-size:11px;color:var(--mute);margin:6px 0 0}
+h2{font-size:15px;margin:0 0 8px}
+details summary{cursor:pointer;font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Schatz-Creator <span class="mute" style="font-weight:400">· Medikamentenlager Keller</span></h1>
+  <p class="mute" style="margin:-4px 0 4px"><a href="index.html">← Zur Schatzsuche</a></p>
+  <p class="mute" id="dbstat" style="margin:-4px 0 8px"></p>
+
+  <div class="card">
+    <input type="text" id="q" placeholder="Medikament suchen …" autocomplete="off" aria-label="Medikament suchen">
+    <ul class="res" id="res"></ul>
+  </div>
+
+  <div class="banner" id="banner" role="status" hidden></div>
+  <div class="card" id="main"></div>
+  <div class="card" id="editor" hidden></div>
+  <div class="card" id="pickbox" hidden></div>
+
+  <div class="card">
+    <details id="ghcard">
+      <summary>GitHub-Verbindung</summary>
+      <p class="mute">Der Creator speichert jede Änderung selbst, verschlüsselt, in deinem GitHub-Repository (Datei <b>data.enc.json</b>). Der Zugangsschlüssel bleibt nur auf diesem Gerät.</p>
+      <input type="text" id="ghrepo" placeholder="Repository, z. B. dein-name/medikamentenlager" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Repository">
+      <input type="password" id="ghtoken" placeholder="GitHub-Zugangsschlüssel (Token)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Zugangsschlüssel" style="margin-top:8px">
+      <input type="password" id="ghpw" placeholder="Passwort der Daten (wie bei der Schatzsuche)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Passwort" style="margin-top:8px">
+      <div class="row" style="margin-top:8px">
+        <button id="ghsave" class="primary">Verbinden</button>
+        <button id="ghretry">Jetzt synchronisieren</button>
+        <button id="ghoff">Abmelden</button>
+      </div>
+      <p class="mute" id="ghmsg" role="status"></p>
+      <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
+      <p class="mute"><b>Admin-Passwort für die Schatzsuche</b><br>Damit meldest du dich auf jedem Gerät in der Schatzsuche mit einem Passwort zum Bearbeiten an. Es muss sich vom Team-Passwort unterscheiden.</p>
+      <input type="password" id="adminpw" placeholder="Admin-Passwort, mindestens 12 Zeichen" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Admin-Passwort">
+      <div class="row" style="margin-top:8px"><button id="admset">Admin-Passwort festlegen</button></div>
+      <p class="mute" id="admmsg" role="status"></p>
+    </details>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>Daten sichern / übertragen</summary>
+      <p class="mute">Sicherungskopie als Datei (unverschlüsselt, lesbarer Text) auf dem Handy ablegen oder von dort wieder laden.</p>
+      <div class="row" style="margin-bottom:10px">
+        <button id="bkfile" class="primary">Als Datei sichern</button>
+        <button id="ldfile">Aus Datei laden</button>
+      </div>
+      <p class="mute">Oder als Text zum Übertragen: kopieren und auf dem anderen Gerät einfügen.</p>
+      <textarea id="json" aria-label="Daten als Text"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button id="copy">Kopieren</button>
+        <button id="imp" class="primary">Eingefügten Text laden</button>
+        <button id="prekopie">Lokale Notfallkopie anzeigen</button>
+        <button id="reset">Alles leeren</button>
+      </div>
+      <p class="mute" id="msg" role="status"></p>
+    </details>
+  </div>
+</div>
+
+<script>
+// ---- Konfiguration (Annahmen, bei Bedarf anpassen) ----
+const GANGS=7, COLS=4, ROWS=5;           // pro Gangseite: 4 Spalten x 5 Fächer
+const HL=3, HL_ROWS=3, HR=5, HR_ROWS=5;  // Hauptgang: 3 kleine links, 4 hohe rechts
+const KEY='medlager-v1';
+
+// ---- Struktur ----
+const gName=g=>g===1?'A':g===2?'B':String(g-2);
+const blocks={}, views={}; const viewOrder=[];
+function addView(id,label,bl){views[id]={id,label,blocks:bl.map(b=>b.id)};bl.forEach(b=>blocks[b.id]=b);viewOrder.push(id);}
+for(let g=1;g<=GANGS;g++)for(const s of ['L','R']){
+  const id=`G${g}-${s}`, lab=`Gang ${gName(g)} ${s==='L'?'links':'rechts'}`;
+  addView(id,lab,[{id,label:lab,cols:COLS,rows:ROWS}]);
+}
+const hb=[];
+const TALL=['HR4','HR3','HR2','HR1','HR5']; // Regal 1..5; IDs bleiben stabil, damit bestehende Einträge nicht wandern
+TALL.forEach((id,k)=>hb.push({id,label:`Hauptgang Regal ${k+1} (hoch)`,cols:1,rows:HR_ROWS}));
+for(let i=HL;i>=1;i--)hb.push({id:`HL${i}`,label:`Hauptgang Schrank ${HL+1-i} (klein)`,cols:1,rows:HL_ROWS});
+addView('HG','Hauptgang-Regale',hb.slice().reverse()); // Blick auf die Regale: links Schrank 3 ... rechts Regal 1
+
+// ---- Daten ----
+const seed=()=>({
+  cats:{'G1-L':'Schmerzmittel','G1-R':'Antibiotika','G2-L':'Herz/Kreislauf','HL1':'Verbandsmaterial'},
+  cells:{
+    'G1-L-1-1':{sub:'Ibuprofen',meds:['Ibuprofen 400 mg','Ibuprofen 600 mg']},
+    'G1-L-1-2':{sub:'Paracetamol',meds:['Paracetamol 500 mg','Paracetamol 1000 mg']},
+    'G1-R-1-1':{sub:'Penicilline',meds:['Amoxicillin 1000 mg']},
+    'G2-L-2-1':{sub:'Betablocker',meds:['Bisoprolol 5 mg','Metoprolol 47,5 mg']},
+    'HL1-1-1':{sub:'Binden',meds:['Mullbinden','Elastische Binden']}
+  }
+});
+let state;
+try{state=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+const hadLocal=!!(state&&state.cells&&state.cats);
+if(!hadLocal)state={cats:{},cells:{}};
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}
+  syncDb();}
+
+// ---- Hilfen ----
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const norm=s=>s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+const parse=id=>{const m=id.match(/^(.*)-(\d+)-(\d+)$/);return{block:m[1],col:+m[2],row:+m[3]}};
+function locLabel(id){const p=parse(id),b=blocks[p.block];
+  return `${b.label}${b.cols>1?` · Spalte ${p.col}`:''} · Fach ${p.row} (von oben)`;}
+function hue(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h}
+function fillFor(blockId){const c=state.cats[blockId];return c?`hsl(${hue(c)} 55% 60% / .6)`:'var(--shelf)'}
+
+let view='top', sel=null, q='', hits=[];
+let hpos=0, lastView=null, lastSel=null;
+let moving=null, movingMeds=null, pick=null, clip=null, undoSnap=null, toast=null, toastTimer=null, lpTimer=null, lpFired=false, lpX=0, lpY=0;
+const cellLabel=id=>{const d=state.cells[id];return locLabel(id)+(d&&d.sub?` – ${d.sub}`:'')};
+function setToast(msg,undo){
+  toast=msg; undoSnap=undo||null; clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{toast=null;undoSnap=null;renderBanner()},10000); renderBanner();
+}
+function renderBanner(){
+  const b=$('banner');
+  if(moving){b.hidden=false;b.className='banner move';
+    b.innerHTML=`<span>${movingMeds?`Verschiebe ${movingMeds.length} ${movingMeds.length===1?'Präparat':'Präparate'} aus ${esc(cellLabel(moving))}`:`Verschieben: ${esc(cellLabel(moving))}`}<br>Tippe auf das Ziel-Fach (ein belegtes Fach: Inhalt wird angehängt).</span><button id="mcancel">Abbrechen</button>`;}
+  else if(toast){b.hidden=false;b.className='banner';
+    b.innerHTML=`<span>${esc(toast)}</span>${undoSnap?'<button id="undo">Rückgängig</button>':''}`;}
+  else{b.hidden=true;b.innerHTML=''}
+}
+const snap=()=>JSON.stringify(state);
+function commit(){save();renderResults();render()}
+function startMove(id){
+  if(!state.cells[id]){setToast('Dieses Fach ist leer – es gibt nichts zu verschieben.');return}
+  moving=id; movingMeds=null; sel=null; render();
+}
+function doMove(from,to){
+  if(movingMeds){doMoveMeds(from,to);return}
+  moving=null;
+  if(from===to){render();return}
+  const before=snap(), a=state.cells[from], b=state.cells[to];
+  delete state.cells[from];
+  state.cells[to]=b?{sub:b.sub||a.sub,meds:[...b.meds,...a.meds.filter(m=>!b.meds.some(x=>norm(x)===norm(m)))]}:a;
+  save();renderResults();render();
+  setToast(b?'Angehängt.':'Verschoben.',before);
+}
+const formData=()=>({sub:$('esub').value.trim(),meds:$('emeds').value.split('\n').map(s=>s.trim()).filter(Boolean)});
+const hitCells=()=>new Set(hits.map(h=>h.cell));
+const hitBlocks=()=>new Set(hits.map(h=>parse(h.cell).block));
+
+// ---- Draufsicht ----
+function renderTop(){
+  const hb=hitBlocks(); const dim=q&&hb.size?' dim':'';
+  const cls=id=>'shelf'+(hb.has(id)?' hit':'');
+  const catTxt=(id,x,y)=>{const c=state.cats[id];return c?`<text transform="translate(${x},${y}) rotate(-90)" text-anchor="middle" font-size="10">${esc(c.length>26?c.slice(0,25)+'…':c)}</text>`:''};
+  const SW=32, WW=26, P=SW*2+WW, X0=(720-P*GANGS)/2, GY=30, GH=250, HY=328;
+  let s=`<svg viewBox="0 0 720 410" class="${dim}" role="group" aria-label="Draufsicht">`;
+  for(let g=1;g<=GANGS;g++){
+    const x0=X0+(g-1)*P;
+    s+=`<text x="${x0+P/2}" y="${GY-10}" text-anchor="middle" class="lbl">Gang ${gName(g)}</text>`;
+    s+=`<rect x="${x0+SW}" y="${GY}" width="${WW}" height="${GH}" fill="var(--line)" opacity=".35" pointer-events="none"/>`;
+    for(const [sd,dx] of [['L',0],['R',SW+WW]]){
+      const id=`G${g}-${sd}`;
+      s+=`<rect class="${cls(id)}" data-view="${id}" tabindex="0" role="button" aria-label="${esc(blocks[id].label)}" x="${x0+dx}" y="${GY}" width="${SW}" height="${GH}" fill="${fillFor(id)}"/>`;
+      s+=catTxt(id,x0+dx+SW/2+4,GY+GH/2);
+    }
+  }
+  for(let g=0;g<=GANGS;g++){const x=X0+g*P;
+    s+=`<line x1="${x}" y1="${GY-4}" x2="${x}" y2="${GY+GH+4}" stroke="var(--ink)" stroke-width="5" stroke-linecap="round" pointer-events="none"/>`;}
+  s+=`<text x="360" y="312" text-anchor="middle" class="lbl">▼ Standpunkt Mitte: Regale vor dir, Gänge im Rücken</text>`;
+  // Hauptgang: Blick nach unten, daher links (aus Sicht der Person) = rechts im Bild
+  for(let i=1;i<=HL;i++){const id=`HL${i}`,x=720-(24+(i-1)*100)-96;
+    s+=`<rect class="${cls(id)}" data-view="HG" tabindex="0" role="button" aria-label="${esc(blocks[id].label)}" x="${x}" y="${HY}" width="96" height="46" rx="3" fill="${fillFor(id)}"/>`;
+    s+=`<text x="${x+48}" y="${HY+27}" text-anchor="middle">${esc((state.cats[id]||'Schrank '+(HL+1-i)).slice(0,16))}</text>`;}
+  TALL.forEach((id,k)=>{const x=24+k*62;
+    s+=`<rect class="${cls(id)}" data-view="HG" tabindex="0" role="button" aria-label="${esc(blocks[id].label)}" x="${x}" y="${HY}" width="58" height="46" rx="3" fill="${fillFor(id)}"/>`;
+    s+=`<text x="${x+29}" y="${HY+27}" text-anchor="middle">${esc((state.cats[id]||'Regal '+(k+1)).slice(0,9))}</text>`;});
+  s+=`<text x="360" y="398" text-anchor="middle" class="lbl">Hauptgang-Regale</text>`;
+  s+=`</svg>`;
+  $('main').innerHTML=`<h2>Draufsicht</h2><p class="mute">Regal antippen für die Frontansicht. Farbe = Hauptkategorie. Dicke Linien trennen die Gänge.</p>${s}`;
+}
+
+// ---- Frontansicht ----
+function renderView(){
+  const v=views[view], hc=hitCells(), hs=view==='HG';
+  const oldSc=document.querySelector('#main .hscroll'); hpos=(oldSc&&lastView===view)?oldSc.scrollLeft:0;
+  const opts=['top',...viewOrder].map(id=>`<option value="${id}"${id===view?' selected':''}>${id==='top'?'← Draufsicht':esc(views[id].label)}</option>`).join('');
+  let h=`<div class="hdr"><button id="back">← Draufsicht</button><select id="vsel" aria-label="Ansicht wählen">${opts}</select></div>`;
+  h+=`<h2>${esc(v.label)}</h2><div class="blocks${hs?' hscroll':''}">`;
+  for(const bid of v.blocks){
+    const b=blocks[bid];
+    h+=`<div class="block${b.cols===1?' narrow':''}">`;
+    if(v.blocks.length>1)h+=`<div class="mute">${esc(b.label)}</div>`;
+    h+=`<input type="text" class="cat" data-b="${bid}" value="${esc(state.cats[bid]||'')}" placeholder="Hauptkategorie" aria-label="Hauptkategorie ${esc(b.label)}">`;
+    h+=`<div class="grid" style="grid-template-columns:repeat(${b.cols},1fr)">`;
+    for(let r=1;r<=b.rows;r++)for(let c=1;c<=b.cols;c++){
+      const id=`${bid}-${c}-${r}`, d=state.cells[id]||{sub:'',meds:[]};
+      const cls='cell'+(hc.has(id)?' hit':'')+(sel===id?' sel':'')+(moving===id?' moving':'');
+      h+=`<button class="${cls}" data-cell="${id}" aria-label="${esc(locLabel(id))}"><b>${esc(d.sub||'')}</b>${d.meds.slice(0,3).map(m=>`<span>${esc(m)}</span>`).join('')}${d.meds.length>3?`<span>+${d.meds.length-3} weitere</span>`:''}</button>`;
+    }
+    h+=`</div></div>`;
+  }
+  h+=`</div><p class="axis">${hs?'Blick von der Mitte auf die Regale: ganz rechts Regal 1, links davon Regal 2 usw., ganz links Schrank 3. Mit dem Finger seitlich wischen. ':'Spalte 1 = links. '}Fach 1 = oben. Antippen: bearbeiten, kopieren, einfügen. Gedrückt halten: Inhalt verschieben.</p>`;
+  $('main').innerHTML=h;
+  const sc=document.querySelector('#main .hscroll');
+  if(sc){sc.scrollLeft=hpos; if(sel&&sel!==lastSel){const tg=sc.querySelector('.cell.sel');if(tg)tg.scrollIntoView({inline:'center',block:'nearest'})}}
+  lastView=view; lastSel=sel;
+}
+
+function renderEditor(){
+  const ed=$('editor');
+  if(!sel||view==='top'){ed.hidden=true;return}
+  const d=state.cells[sel]||{sub:'',meds:[]};
+  ed.hidden=false;
+  ed.innerHTML=`<h2>${esc(locLabel(sel))}</h2>
+  <div class="row" style="margin-bottom:8px"><button id="ecopy">Kopieren</button><button id="epaste"${clip?'':' disabled'}>Einfügen</button><button id="eappend"${clip?'':' disabled'}>Anhängen</button><button id="emove">Ganzes Fach verschieben</button><button id="emeds2">Einzelne Präparate verschieben</button></div>
+  <p class="mute" id="clipinfo" style="margin:0 0 8px">Zwischenablage: ${clip?esc(clip.sub||clip.meds[0]||'(Inhalt)')+' ('+clip.meds.length+' Präparate)':'leer'}</p>
+  <label class="mute" for="esub">Subkategorie</label>
+  <input type="text" id="esub" value="${esc(d.sub)}" placeholder="z. B. Betablocker">
+  <label class="mute" for="emeds" style="display:block;margin-top:8px">Präparate (eins pro Zeile)</label>
+  <textarea id="emeds">${esc(d.meds.join('\n'))}</textarea>
+  <p class="mute" style="margin:6px 0 0">Enter bei „Subkategorie“ springt zu den Präparaten. Dort: Enter = neue Zeile, zweimal Enter = speichern und weiter zum nächsten Fach.</p>
+  <div class="row" style="margin-top:8px"><button class="primary" id="esave">Speichern</button><button id="eclose">Schließen</button></div>`;
+}
+
+function render(){
+  if(view==='top')renderTop();else renderView();
+  renderEditor(); renderBanner(); $('json').value=JSON.stringify(state);
+}
+
+function renderResults(){
+  const ul=$('res'); const t=norm(q.trim());
+  hits=[];
+  if(t){for(const [id,d] of Object.entries(state.cells))for(const m of d.meds)if(norm(m).includes(t))hits.push({med:m,cell:id});}
+  if(!t){ul.innerHTML='';return}
+  ul.innerHTML=hits.length?hits.slice(0,12).map((h,i)=>`<li><button data-hit="${i}">${esc(h.med)}<small>${esc(locLabel(h.cell))}</small></button></li>`).join('')
+    +(hits.length>12?`<li class="mute">… und ${hits.length-12} weitere</li>`:'')
+    :'<li class="mute">Nichts gefunden.</li>';
+}
+
+// ---- Ereignisse ----
+$('q').addEventListener('input',e=>{q=e.target.value;renderResults();render()});
+$('res').addEventListener('click',e=>{
+  const b=e.target.closest('[data-hit]');if(!b)return;
+  const h=hits[+b.dataset.hit], p=parse(h.cell);
+  view=p.block.startsWith('H')?'HG':p.block; sel=null; render();
+  const el=document.querySelector(`[data-cell="${h.cell}"]`); if(el)el.scrollIntoView({block:'center',inline:'center',behavior:'smooth'});
+});
+$('main').addEventListener('click',e=>{
+  const sv=e.target.closest('[data-view]'); if(sv){view=sv.dataset.view;sel=null;render();window.scrollTo(0,0);return}
+  if(e.target.id==='back'){view='top';sel=null;render();return}
+  const c=e.target.closest('[data-cell]');
+  if(c){
+    if(lpFired){lpFired=false;return}
+    if(moving){doMove(moving,c.dataset.cell);return}
+    sel=c.dataset.cell;render();$('editor').scrollIntoView({behavior:'smooth',block:'nearest'})}
+});
+$('main').addEventListener('pointerdown',e=>{
+  lpFired=false; clearTimeout(lpTimer);
+  const c=e.target.closest('[data-cell]'); if(!c||moving)return;
+  lpX=e.clientX;lpY=e.clientY;
+  lpTimer=setTimeout(()=>{lpFired=true;startMove(c.dataset.cell)},550);
+});
+$('main').addEventListener('pointermove',e=>{if(lpTimer&&Math.hypot(e.clientX-lpX,e.clientY-lpY)>10){clearTimeout(lpTimer);lpTimer=null}});
+for(const ev of ['pointerup','pointercancel','pointerleave'])$('main').addEventListener(ev,()=>{clearTimeout(lpTimer);lpTimer=null});
+$('main').addEventListener('contextmenu',e=>{if(e.target.closest('[data-cell]'))e.preventDefault()});
+$('banner').addEventListener('click',e=>{
+  if(e.target.id==='mcancel'){moving=null;movingMeds=null;render()}
+  if(e.target.id==='undo'&&undoSnap){state=JSON.parse(undoSnap);toast=null;undoSnap=null;clearTimeout(toastTimer);save();renderResults();render();setToast('Rückgängig gemacht.')}
+});
+$('main').addEventListener('keydown',e=>{
+  if((e.key==='Enter'||e.key===' ')&&e.target.matches('svg [data-view]')){e.preventDefault();view=e.target.dataset.view;sel=null;render()}
+});
+$('main').addEventListener('change',e=>{
+  if(e.target.id==='vsel'){view=e.target.value;sel=null;render()}
+  if(e.target.classList.contains('cat')){const v=e.target.value.trim();if(v)state.cats[e.target.dataset.b]=v;else delete state.cats[e.target.dataset.b];save();render()}
+});
+$('editor').addEventListener('click',e=>{
+  if(e.target.id==='eclose'){sel=null;render()}
+  if(e.target.id==='ecopy'){
+    const f=formData(); clip={sub:f.sub,meds:f.meds}; $('epaste').disabled=false;$('eappend').disabled=false;$('clipinfo').textContent='Zwischenablage: '+(f.sub||f.meds[0]||'(Inhalt)')+' ('+f.meds.length+' Präparate)';
+    try{navigator.clipboard.writeText([f.sub,...f.meds].filter(Boolean).join('\n')).catch(()=>{})}catch(_){}
+    setToast('Kopiert – jetzt ein anderes Fach antippen und „Einfügen" wählen.');
+  }
+  if((e.target.id==='epaste'||e.target.id==='eappend')&&clip){
+    const before=snap(), cur=state.cells[sel], add=e.target.id==='eappend'&&cur;
+    state.cells[sel]=add?{sub:cur.sub||clip.sub,meds:[...cur.meds,...clip.meds.filter(m=>!cur.meds.includes(m))]}:{sub:clip.sub,meds:[...clip.meds]};
+    commit(); setToast(add?'Angehängt.':'Eingefügt.',before);
+  }
+  if(e.target.id==='emove')startMove(sel);
+  if(e.target.id==='emeds2'){const d=state.cells[sel];pick={cell:sel,meds:d?[...d.meds]:[],picked:new Set()};renderPick();$('pickbox').scrollIntoView({behavior:'smooth',block:'nearest'})}
+  if(e.target.id==='esave'){
+    const sub=$('esub').value.trim(), meds=$('emeds').value.split('\n').map(s=>s.trim()).filter(Boolean);
+    if(sub||meds.length)state.cells[sel]={sub,meds};else delete state.cells[sel];
+    save(); renderResults(); render();
+  }
+});
+$('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('json').value);$('msg').textContent='Kopiert.'}
+  catch(e){$('json').select();$('msg').textContent='Text markiert – bitte manuell kopieren.'}
+};
+$('imp').onclick=()=>{
+  try{const d=JSON.parse($('json').value);
+    if(!d||typeof d.cells!=='object'||typeof d.cats!=='object')throw 0;
+    state={cats:d.cats,cells:d.cells};save();sel=null;renderResults();render();$('msg').textContent='Daten geladen.';
+  }catch(e){$('msg').textContent='Der Text ist keine gültige Sicherung.'}
+};
+let armed=false;
+$('reset').onclick=()=>{
+  if(!armed){armed=true;$('reset').textContent='Wirklich alles leeren?';setTimeout(()=>{armed=false;$('reset').textContent='Alles leeren'},4000);return}
+  state={cats:{},cells:{}};save();armed=false;$('reset').textContent='Alles leeren';sel=null;renderResults();render();$('msg').textContent='Alles geleert.';
+};
+
+// ---- Sichern / Laden als Datei ----
+const bkIn=document.createElement('input');bkIn.type='file';bkIn.accept='.json,application/json';bkIn.hidden=true;document.body.appendChild(bkIn);
+async function saveFile(name,text){
+  let dl=null;
+  try{if(window.claude&&claude.use)dl=await claude.use('downloads')}catch(e){}
+  if(dl){await dl.save({filename:name,data:text});return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));a.download=name;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);
+}
+$('bkfile').onclick=async()=>{
+  const d=new Date(), p=n=>String(n).padStart(2,'0');
+  const name=`schatz-sicherung-${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}.json`;
+  try{
+    await saveFile(name,JSON.stringify({format:'schatz-sicherung',v:1,saved:d.toISOString(),cats:state.cats,cells:state.cells},null,1));
+    $('msg').textContent='Sicherung gespeichert.';
+  }catch(e){$('msg').textContent=(e&&e.code==='declined')?'Abgebrochen.':'Das Speichern der Datei hat nicht geklappt. Notfalls den Text kopieren (unten).'}
+};
+$('ldfile').onclick=()=>bkIn.click();
+bkIn.onchange=async()=>{
+  const f=bkIn.files[0]; if(!f)return;
+  try{
+    const d=JSON.parse(await f.text());
+    if(!d||typeof d.cells!=='object'||typeof d.cats!=='object')throw 0;
+    const before=snap();
+    state={cats:d.cats,cells:d.cells};save();sel=null;renderResults();render();
+    $('msg').textContent='Sicherung geladen.';
+    setToast('Sicherung geladen.',before);
+  }catch(e){$('msg').textContent='Die Datei ist keine gültige Sicherung.'}
+  bkIn.value='';
+};
+
+// ---- Enter: speichern und weiter ----
+function nextCellId(id){
+  const order=[];
+  for(const bid of views[view].blocks){const b=blocks[bid];for(let c=1;c<=b.cols;c++)for(let r=1;r<=b.rows;r++)order.push(`${bid}-${c}-${r}`)}
+  const i=order.indexOf(id); return i>=0&&i<order.length-1?order[i+1]:null;
+}
+function saveAndNext(){
+  const f=formData();
+  if(f.sub||f.meds.length)state.cells[sel]={sub:f.sub,meds:f.meds};else delete state.cells[sel];
+  save(); renderResults();
+  const n=nextCellId(sel);
+  if(n)sel=n;
+  render();
+  if(!n)setToast('Gespeichert. Das war das letzte Fach dieser Ansicht.');
+  const es=$('esub'); if(es){es.focus();es.scrollIntoView({block:'nearest'})}
+}
+$('editor').addEventListener('keydown',e=>{
+  if(e.key!=='Enter'||e.isComposing)return;
+  if(e.target.id==='esub'){e.preventDefault();$('emeds').focus();return}
+  if(e.target.id==='emeds'){
+    const ta=e.target, v=ta.value, pos=ta.selectionStart;
+    const ls=v.lastIndexOf('\n',pos-1)+1, le=v.indexOf('\n',pos), line=v.slice(ls,le<0?v.length:le);
+    const atEndOnBlank=pos===v.length&&line.trim()==='';
+    if(e.ctrlKey||e.metaKey||atEndOnBlank){e.preventDefault();saveAndNext()}
+  }
+});
+
+// ---- Einzelne Präparate verschieben ----
+function renderPick(){
+  const b=$('pickbox');
+  if(!pick){b.hidden=true;b.innerHTML='';return}
+  b.hidden=false;
+  b.innerHTML=`<h2>Präparate verschieben</h2><p class="mute">${esc(locLabel(pick.cell))}</p>`+(pick.meds.length
+    ?pick.meds.map((m,n)=>`<label style="display:flex;gap:8px;align-items:center;padding:6px 0"><input type="checkbox" class="pick" data-n="${n}"${pick.picked.has(n)?' checked':''}> ${esc(m)}</label>`).join('')
+      +'<div class="row" style="margin-top:8px"><button class="primary" id="pgo">Ziel-Fach wählen …</button><button id="pcancel">Abbrechen</button></div>'
+    :'<p>Dieses Fach hat keine Präparate.</p><button id="pcancel">Schließen</button>');
+}
+$('pickbox').addEventListener('change',e=>{
+  if(e.target.classList.contains('pick')&&pick){const n=+e.target.dataset.n;if(e.target.checked)pick.picked.add(n);else pick.picked.delete(n)}
+});
+$('pickbox').addEventListener('click',e=>{
+  if(e.target.id==='pcancel'){pick=null;renderPick()}
+  if(e.target.id==='pgo'&&pick){
+    if(!pick.picked.size){setToast('Bitte erst Präparate ankreuzen.');return}
+    const list=[...pick.picked].sort((a,b)=>a-b).map(n=>pick.meds[n]);
+    moving=pick.cell; movingMeds=list.length===pick.meds.length?null:list;
+    pick=null; sel=null; renderPick(); render(); window.scrollTo(0,0);
+  }
+});
+function doMoveMeds(from,to){
+  const list=movingMeds; moving=null; movingMeds=null;
+  const a=state.cells[from];
+  if(!a||from===to){render();return}
+  const before=snap(), existing=state.cells[to], b=existing||{sub:'',meds:[]};
+  const moved=list.filter(m=>a.meds.includes(m));
+  const rest=a.meds.filter(m=>!list.includes(m));
+  state.cells[to]={sub:b.sub||(existing?'':a.sub),meds:[...b.meds,...moved.filter(m=>!b.meds.some(x=>norm(x)===norm(m)))]};
+  if(rest.length||a.sub)state.cells[from]={sub:a.sub,meds:rest};else delete state.cells[from];
+  save();renderResults();render();
+  setToast(`${moved.length} ${moved.length===1?'Präparat':'Präparate'} verschoben.`,before);
+}
+
+// ---- Verschlüsselung (gleiches Format wie bei der Schatzsuche) ----
+const normPw=s=>s.normalize('NFC').replace(/[\u2018\u2019\u201B]/g,"'").replace(/[\u201C\u201D\u201E]/g,'"').replace(/[\u2010-\u2015\u2212]/g,'-').replace(/\u2026/g,'...').replace(/[\u00A0\u2007\u202F]/g,' ');
+const b64=u8=>{let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)};
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function pwKey(pw,salt,iter,usage){
+  const m=await crypto.subtle.importKey('raw',new TextEncoder().encode(normPw(pw)),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,[usage]);
+}
+async function encryptObj(obj,pw){
+  const salt=crypto.getRandomValues(new Uint8Array(16)), iv=crypto.getRandomValues(new Uint8Array(12)), iter=600000;
+  const k=await pwKey(pw,salt,iter,'encrypt');
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,new TextEncoder().encode(JSON.stringify(obj))));
+  return JSON.stringify({v:1,iter,salt:b64(salt),iv:b64(iv),ct:b64(ct)});
+}
+async function decryptText(text,pw){
+  const p=JSON.parse(text), k=await pwKey(pw,unb64(p.salt),p.iter,'decrypt');
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(p.iv)},k,unb64(p.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+
+// ---- GitHub-Speicher ----
+const GHKEY='schatz-gh', GHMETA='schatz-gh-meta';
+const rd=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+const wr=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const cfg=()=>rd(GHKEY), meta=()=>rd(GHMETA)||{};
+const setMeta=m=>wr(GHMETA,m);
+const apiUrl=c=>`https://api.github.com/repos/${c.repo}/contents/${c.path}`;
+const hdr=(c,extra)=>Object.assign({'Authorization':'Bearer '+c.token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},extra||{});
+const hasData=x=>!!x&&(Object.keys(x.cells||{}).length>0||Object.keys(x.cats||{}).length>0);
+const canonS=o=>JSON.stringify(o,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.keys(v).sort().reduce((a,x)=>(a[x]=v[x],a),{}):v);
+let ready=false, pushing=false, again=false, pushTimer=null;
+const STATUS={
+  ok:'✓ Auf GitHub gespeichert',
+  save:'Speichert auf GitHub …',
+  dirty:'Änderung wird gleich auf GitHub gespeichert …',
+  wait:'Verbinde mit GitHub …',
+  local:'Nur auf diesem Gerät gespeichert. GitHub ist gerade nicht erreichbar. Zum Nachholen hier tippen.',
+  setup:'Noch nicht mit GitHub verbunden (Karte „GitHub-Verbindung“ unten).',
+  pw:'Das Passwort passt nicht zur Datei auf GitHub. Es wird nichts überschrieben.',
+  token:'GitHub lehnt den Zugangsschlüssel ab (falsch oder abgelaufen). Änderungen bleiben auf diesem Gerät.',
+  conflict:'Auf einem anderen Gerät wurde zwischendurch gespeichert. Zum Synchronisieren hier tippen.'
+};
+function setStatus(k){const el=$('dbstat');if(el)el.textContent=STATUS[k]||k||''}
+
+async function ghGet(c){
+  const r=await fetch(apiUrl(c)+'?ref='+encodeURIComponent(c.branch)+'&t='+Date.now(),{headers:hdr(c),cache:'no-store'});
+  if(r.status===404)return{missing:true};
+  if(r.status===401||r.status===403)throw{auth:true};
+  if(!r.ok)throw{status:r.status};
+  const j=await r.json();
+  let text;
+  if(j.content)text=atob(j.content.replace(/\s/g,''));
+  else{const rr=await fetch(apiUrl(c)+'?ref='+encodeURIComponent(c.branch),{headers:hdr(c,{'Accept':'application/vnd.github.raw+json'}),cache:'no-store'});if(!rr.ok)throw{status:rr.status};text=await rr.text()}
+  return{sha:j.sha,text};
+}
+async function ghPut(c,sha){
+  const out=await encryptObj({cats:state.cats,cells:state.cells,published:new Date().toISOString()},c.pw);
+  const body={message:'Schatz-Creator '+new Date().toISOString().slice(0,16).replace('T',' '),content:btoa(out),branch:c.branch};
+  if(sha)body.sha=sha;
+  const r=await fetch(apiUrl(c),{method:'PUT',headers:hdr(c,{'Content-Type':'application/json'}),body:JSON.stringify(body)});
+  if(r.status===409||r.status===422)throw{conflict:true};
+  if(r.status===401||r.status===403||r.status===404)throw{auth:true};
+  if(!r.ok)throw{status:r.status};
+  return (await r.json()).content.sha;
+}
+function syncDb(){ // wird von save() aufgerufen
+  const m=meta(); m.dirty=true; setMeta(m);
+  if(!cfg()){setStatus('setup');return}
+  setStatus(ready?'dirty':'local');
+  clearTimeout(pushTimer); pushTimer=setTimeout(push,2500);
+}
+async function push(){
+  const c=cfg(); if(!c||!ready)return;
+  if(pushing){again=true;return}
+  pushing=true; clearTimeout(pushTimer); setStatus('save');
+  try{
+    const m=meta();
+    const sha=await ghPut(c,m.sha);
+    const m2=meta(); m2.sha=sha; m2.dirty=false; setMeta(m2);
+    setStatus('ok');
+  }catch(e){
+    if(e&&e.conflict){ready=false;setStatus('conflict')}
+    else if(e&&e.auth)setStatus('token');
+    else setStatus('local');
+  }finally{
+    pushing=false;
+    if(again&&ready){again=false;push()}
+  }
+}
+async function ghStart(){
+  const c=cfg(); ready=false;
+  if(!c){setStatus('setup');return}
+  setStatus('wait');
+  try{
+    const g=await ghGet(c), m=meta();
+    if(g.missing){ready=true;if(Object.keys(state.cells).length||Object.keys(state.cats).length)await push();else setStatus('ok');return}
+    let remote;
+    try{remote=await decryptText(g.text,c.pw)}catch(e){setStatus('pw');return}
+    const rs={cats:remote.cats||{},cells:remote.cells||{}};
+    if(m.dirty&&g.sha===m.sha){ready=true;await push();return}   // nur lokal geändert
+    if(m.dirty&&g.sha!==m.sha){                                    // an beiden Stellen geändert
+      try{localStorage.setItem('medlager-v1-pre-db',JSON.stringify(state))}catch(e){}
+      setToast('Auf GitHub gab es einen neueren Stand. Er wurde geladen. Die Änderungen von diesem Gerät liegen als Notfallkopie bereit (unter „Daten sichern“).');
+    }
+    if(!m.sha&&hasData(state)&&canonS(state)!==canonS(rs)){
+      try{localStorage.setItem('medlager-v1-pre-db',JSON.stringify(state))}catch(e){}
+      setToast('Stand von GitHub geladen. Die bisherigen Daten von diesem Gerät liegen als Notfallkopie bereit (unter „Daten sichern“).');
+    }
+    state=rs; sel=null;
+    try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}
+    setMeta({sha:g.sha,dirty:false}); ready=true; setStatus('ok');
+    renderResults(); render();
+  }catch(e){
+    if(e&&e.auth)setStatus('token'); else setStatus('local');
+  }
+}
+function parseRepo(v){return v.trim().replace(/^https?:\/\/github\.com\//i,'').replace(/\.git$/,'').replace(/^\/+|\/+$/g,'').split('/').slice(0,2).join('/')}
+$('ghsave').onclick=async()=>{
+  const repo=parseRepo($('ghrepo').value), token=$('ghtoken').value.trim(), pw=$('ghpw').value, msg=$('ghmsg');
+  if(!/^[\w.-]+\/[\w.-]+$/.test(repo)){msg.textContent='Das Repository bitte so eintragen: dein-name/repository-name';return}
+  if(!token||!pw){msg.textContent='Zugangsschlüssel und Passwort fehlen noch.';return}
+  if(pw.length<12){msg.textContent='Das Passwort braucht mindestens 12 Zeichen (dasselbe wie bei der Schatzsuche).';return}
+  msg.textContent='Prüfe die Verbindung …';
+  try{
+    const r=await fetch('https://api.github.com/repos/'+repo,{headers:hdr({token})});
+    if(r.status===401){msg.textContent='GitHub lehnt den Zugangsschlüssel ab.';return}
+    if(r.status===404){msg.textContent='Repository nicht gefunden. Name richtig geschrieben? Und hat der Schlüssel Zugriff auf genau dieses Repository?';return}
+    if(!r.ok){msg.textContent='GitHub antwortet gerade nicht richtig ('+r.status+').';return}
+    const j=await r.json();
+    if(j.permissions&&!j.permissions.push){msg.textContent='Der Schlüssel darf dort nur lesen. Er braucht „Contents: Read and write“.';return}
+    wr(GHKEY,{repo,token,pw,branch:j.default_branch||'main',path:'data.enc.json'});
+    msg.textContent='Verbunden. Lade die Daten …';
+    await ghStart();
+    msg.textContent=$('dbstat').textContent;
+    if(ready)$('ghcard').open=false;
+  }catch(e){msg.textContent='Keine Verbindung. Bitte Internet prüfen.'}
+};
+$('ghretry').onclick=async()=>{
+  if(!cfg()){$('ghmsg').textContent='Erst verbinden.';return}
+  await ghStart(); $('ghmsg').textContent=$('dbstat').textContent;
+};
+$('admset').onclick=async()=>{
+  const c=cfg(), a=$('adminpw').value, msg=$('admmsg');
+  if(!c){msg.textContent='Erst oben mit GitHub verbinden.';return}
+  if(a.length<12){msg.textContent='Das Admin-Passwort braucht mindestens 12 Zeichen.';return}
+  if(normPw(a).trim()===normPw(c.pw).trim()){msg.textContent='Das Admin-Passwort muss sich vom Team-Passwort unterscheiden.';return}
+  msg.textContent='Wird gespeichert …';
+  try{
+    const text=await encryptObj({v:1,repo:c.repo,token:c.token,pw:c.pw,branch:c.branch,path:c.path},a);
+    const u='https://api.github.com/repos/'+c.repo+'/contents/admin.enc.json';
+    let sha; const g=await fetch(u+'?ref='+encodeURIComponent(c.branch)+'&t='+Date.now(),{headers:hdr(c),cache:'no-store'});
+    if(g.ok)sha=(await g.json()).sha; else if(g.status!==404)throw 0;
+    const body={message:'Admin-Zugang',content:btoa(text),branch:c.branch}; if(sha)body.sha=sha;
+    const r=await fetch(u,{method:'PUT',headers:hdr(c,{'Content-Type':'application/json'}),body:JSON.stringify(body)});
+    if(!r.ok)throw 0;
+    $('adminpw').value='';
+    msg.textContent='Gespeichert. In der Schatzsuche öffnet dieses Passwort jetzt den Schatz-Creator (nach ca. 1 Minute).';
+  }catch(e){msg.textContent='Das Speichern hat nicht geklappt. Verbindung und Schlüssel prüfen.'}
+};
+$('ghoff').onclick=()=>{
+  try{localStorage.removeItem(GHKEY)}catch(e){}
+  ready=false; $('ghtoken').value=''; $('ghpw').value=''; setStatus('setup');
+  $('ghmsg').textContent='Abgemeldet. Die Daten bleiben auf diesem Gerät.';
+  setTimeout(()=>{location.href='index.html'},800);
+};
+$('dbstat').style.cursor='pointer';
+$('dbstat').onclick=()=>{const t=$('dbstat').textContent;if(!cfg()||/Passwort|Zugangsschl/.test(t)){$('ghcard').open=true;$('ghcard').scrollIntoView({block:'center'})}else ghStart()};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&meta().dirty&&ready)push()});
+$('prekopie').onclick=()=>{
+  let v=null;try{v=localStorage.getItem('medlager-v1-pre-db')}catch(e){}
+  $('json').value=v||'';
+  $('msg').textContent=v?'Notfallkopie eingesetzt. Zum Übernehmen „Eingefügten Text laden“ tippen, oder den Text kopieren.':'Es gibt keine Notfallkopie.';
+};
+(()=>{
+  const c=cfg();
+  if(c){$('ghrepo').value=c.repo;$('ghtoken').value=c.token;$('ghpw').value=c.pw}
+  else $('ghcard').open=true;
+  ghStart();
+})();
+
+render();
+</script>
+</body>
+</html>
