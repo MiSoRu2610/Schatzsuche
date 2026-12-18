@@ -41,6 +41,8 @@ svg .lbl{fill:var(--mute)}
 .blocks{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
 .block{flex:1 1 280px;min-width:130px}
 .block.narrow{flex:1 1 130px}
+.blocks.hscroll{flex-wrap:nowrap;overflow-x:auto;align-items:flex-end;scroll-snap-type:x proximity;padding-bottom:8px;-webkit-overflow-scrolling:touch}
+.blocks.hscroll .block{flex:0 0 150px;scroll-snap-align:start}
 .cat{font-weight:600;min-height:1.4em}
 .grid{display:grid;gap:5px;margin-top:6px}
 .cell{min-height:66px;padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--shelf);text-align:left;overflow:hidden;font-size:11px;line-height:1.25}
@@ -116,7 +118,7 @@ for(let g=1;g<=GANGS;g++)for(const s of ['L','R']){
 const hb=[];
 TALL.forEach((id,k)=>hb.push({id,label:`Hauptgang Regal ${k+1} (hoch)`,cols:1,rows:HR_ROWS}));
 for(let i=HL;i>=1;i--)hb.push({id:`HL${i}`,label:`Hauptgang Schrank ${HL+1-i} (klein)`,cols:1,rows:HL_ROWS});
-addView('HG','Hauptgang-Regale',hb);
+addView('HG','Hauptgang-Regale',hb.slice().reverse()); // Blick auf die Regale: links Schrank 3 ... rechts Regal 1
 
 // ---- Entschlüsselung ----
 const normPw=s=>s.normalize('NFC').replace(/[\u2018\u2019\u201B]/g,"'").replace(/[\u201C\u201D\u201E]/g,'"').replace(/[\u2010-\u2015\u2212]/g,'-').replace(/\u2026/g,'...').replace(/[\u00A0\u2007\u202F]/g,' ');
@@ -139,7 +141,7 @@ const norm=s=>s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
 const parse=id=>{const m=id.match(/^(.*)-(\d+)-(\d+)$/);return{block:m[1],col:+m[2],row:+m[3]}};
 function locLabel(id){const p=parse(id),b=blocks[p.block];return `${b.label}${b.cols>1?` · Spalte ${p.col}`:''} · Fach ${p.row} (von oben)`}
 function hue(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h}
-let state={cats:{},cells:{}}, view='top', sel=null, q='', hits=[];
+let state={cats:{},cells:{}}, view='top', sel=null, q='', hits=[], hpos=0, lastView=null, lastSel=null;
 function fillFor(id){const c=state.cats[id];return c?`hsl(${hue(c)} 55% 60% / .6)`:'var(--shelf)'}
 const hitCells=()=>new Set(hits.map(h=>h.cell));
 const hitBlocks=()=>new Set(hits.map(h=>parse(h.cell).block));
@@ -176,9 +178,10 @@ function renderTop(){
 
 // ---- Frontansicht (nur lesen) ----
 function renderView(){
-  const v=views[view], hc=hitCells();
+  const v=views[view], hc=hitCells(), hs=view==='HG';
+  const oldSc=document.querySelector('#main .hscroll'); hpos=(oldSc&&lastView===view)?oldSc.scrollLeft:0;
   const opts=['top',...viewOrder].map(id=>`<option value="${id}"${id===view?' selected':''}>${id==='top'?'← Draufsicht':esc(views[id].label)}</option>`).join('');
-  let h=`<div class="hdr"><button id="back">← Draufsicht</button><select id="vsel" aria-label="Ansicht wählen">${opts}</select></div><h2>${esc(v.label)}</h2><div class="blocks">`;
+  let h=`<div class="hdr"><button id="back">← Draufsicht</button><select id="vsel" aria-label="Ansicht wählen">${opts}</select></div><h2>${esc(v.label)}</h2><div class="blocks${hs?' hscroll':''}">`;
   for(const bid of v.blocks){
     const b=blocks[bid];
     h+=`<div class="block${b.cols===1?' narrow':''}">`;
@@ -191,8 +194,11 @@ function renderView(){
     }
     h+='</div></div>';
   }
-  h+='</div><p class="axis">Spalte 1 = links, Fach 1 = oben (Blick auf das Regal). Fach antippen für alle Präparate.</p>';
+  h+=`</div><p class="axis">${hs?'Blick von der Mitte auf die Regale: ganz rechts Regal 1, links davon Regal 2 usw., ganz links Schrank 3. Mit dem Finger seitlich wischen. Fach 1 = oben. ':'Spalte 1 = links, Fach 1 = oben (Blick auf das Regal). '}Fach antippen für alle Präparate.</p>`;
   $('main').innerHTML=h;
+  const sc=document.querySelector('#main .hscroll');
+  if(sc){sc.scrollLeft=hpos; if(sel&&sel!==lastSel){const tg=sc.querySelector('.cell.sel');if(tg)tg.scrollIntoView({inline:'center',block:'nearest'})}}
+  lastView=view; lastSel=sel;
 }
 function renderDetail(){
   const el=$('detail');
