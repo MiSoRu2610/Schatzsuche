@@ -17,6 +17,10 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 .wrap{max-width:760px;margin:0 auto;padding:12px}
 h1{font-size:18px;margin:4px 0 10px}
+.zoomwrap{overflow-x:auto;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}
+.zoomwrap svg{max-width:none}
+.hwrap{position:relative}
+.harrow{position:absolute;top:0;left:0;z-index:3;padding:2px 9px;font-size:13px;line-height:1.4;border:0;border-radius:0 0 10px 0;background:var(--accent);color:#fff;opacity:.9}
 h2{font-size:15px;margin:0 0 8px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
 [hidden]{display:none!important}
@@ -116,7 +120,7 @@ for(let g=1;g<=GANGS;g++)for(const s of ['L','R']){
   addView(id,lab,[{id,label:lab,cols:COLS,rows:ROWS}]);
 }
 const hb=[];
-TALL.forEach((id,k)=>hb.push({id,label:`Hauptgang Regal ${k+1} (hoch)`,cols:1,rows:HR_ROWS}));
+TALL.forEach((id,k)=>hb.push({id,label:`Hauptgang Regal ${k+1} (hoch)`,cols:1,rows:k===0?6:HR_ROWS})); // Regal 1 hat 6 Böden
 for(let i=HL;i>=1;i--)hb.push({id:`HL${i}`,label:`Hauptgang Schrank ${HL+1-i} (klein)`,cols:1,rows:HL_ROWS});
 addView('HG','Hauptgang-Regale',hb.slice().reverse()); // Blick auf die Regale: links Schrank 3 ... rechts Regal 1
 
@@ -150,38 +154,72 @@ const hitBlocks=()=>new Set(hits.map(h=>parse(h.cell).block));
 function renderTop(){
   const hbk=hitBlocks(), dim=q&&hbk.size?' dim':'';
   const cls=id=>'shelf'+(hbk.has(id)?' hit':'');
-  const catTxt=(id,x,y)=>{const c=state.cats[id];return c?`<text transform="translate(${x},${y}) rotate(-90)" text-anchor="middle" font-size="10">${esc(c.length>26?c.slice(0,25)+'…':c)}</text>`:''};
-  const SW=32, WW=26, P=SW*2+WW, X0=(720-P*GANGS)/2, GY=30, GH=250, HY=328;
-  let s=`<svg viewBox="0 0 720 410" class="${dim}" role="group" aria-label="Draufsicht">`;
+  // Draufsicht um 90° gekippt (Hochformat): Gänge untereinander (A bis 5), links der Hauptgang
+  const SW=32, WW=26, P=SW*2+WW, AX=96, AW=252, Y0=28, MW=80;
+  const H=Y0+GANGS*P+10;
+  const ow=document.getElementById('zw'), sl=ow?ow.scrollLeft:0;
+  let s=`<svg viewBox="0 0 360 ${H}" class="${dim}" role="group" aria-label="Draufsicht" style="width:${zoom*100}%">`;
+  s+=`<text x="${MW/2}" y="${Y0-10}" text-anchor="middle" class="lbl">Hauptgang</text>`;
+  s+=`<text x="${AX+AW/2}" y="${Y0-10}" text-anchor="middle" class="lbl">Gänge</text>`;
+  const catTxt=(id,x,y)=>{const c=state.cats[id];return c?`<text x="${x}" y="${y}" font-size="12">${esc(c.length>34?c.slice(0,33)+'…':c)}</text>`:''};
   for(let g=1;g<=GANGS;g++){
-    const x0=X0+(g-1)*P;
-    s+=`<text x="${x0+P/2}" y="${GY-10}" text-anchor="middle" class="lbl">Gang ${gName(g)}</text>`;
-    s+=`<rect x="${x0+SW}" y="${GY}" width="${WW}" height="${GH}" fill="var(--line)" opacity=".35" pointer-events="none"/>`;
-    for(const [sd,dx] of [['L',0],['R',SW+WW]]){
+    const y0=Y0+(g-1)*P;
+    s+=`<rect x="${AX}" y="${y0+SW}" width="${AW}" height="${WW}" fill="var(--line)" opacity=".35" pointer-events="none"/>`;
+    s+=`<text x="${AX+AW/2}" y="${y0+SW+WW/2+4}" text-anchor="middle" class="lbl">Gang ${gName(g)}</text>`;
+    for(const [sd,dy] of [['L',0],['R',SW+WW]]){
       const id=`G${g}-${sd}`;
-      s+=`<rect class="${cls(id)}" data-view="${id}" tabindex="0" role="button" aria-label="${esc(blocks[id].label)}" x="${x0+dx}" y="${GY}" width="${SW}" height="${GH}" fill="${fillFor(id)}"/>`;
-      s+=catTxt(id,x0+dx+SW/2+4,GY+GH/2);
+      s+=`<rect class="${cls(id)}" data-view="${id}" tabindex="0" role="button" aria-label="${esc(blocks[id].label)}" x="${AX}" y="${y0+dy}" width="${AW}" height="${SW}" fill="${fillFor(id)}"/>`;
+      s+=catTxt(id,AX+8,y0+dy+SW/2+4);
     }
   }
-  for(let g=0;g<=GANGS;g++){const x=X0+g*P;
-    s+=`<line x1="${x}" y1="${GY-4}" x2="${x}" y2="${GY+GH+4}" stroke="var(--ink)" stroke-width="5" stroke-linecap="round" pointer-events="none"/>`;}
-  s+=`<text x="360" y="312" text-anchor="middle" class="lbl">▼ Standpunkt Mitte: Regale vor dir, Gänge im Rücken</text>`;
-  for(let i=1;i<=HL;i++){const id=`HL${i}`,x=720-(24+(i-1)*100)-96;
-    s+=`<rect class="${cls(id)}" data-view="HG" tabindex="0" role="button" aria-label="${esc(blocks[id].label)}" x="${x}" y="${HY}" width="96" height="46" rx="3" fill="${fillFor(id)}"/>`;
-    s+=`<text x="${x+48}" y="${HY+27}" text-anchor="middle">${esc((state.cats[id]||'Schrank '+(HL+1-i)).slice(0,16))}</text>`;}
-  TALL.forEach((id,k)=>{const x=24+k*62;
-    s+=`<rect class="${cls(id)}" data-view="HG" tabindex="0" role="button" aria-label="${esc(blocks[id].label)}" x="${x}" y="${HY}" width="58" height="46" rx="3" fill="${fillFor(id)}"/>`;
-    s+=`<text x="${x+29}" y="${HY+27}" text-anchor="middle">${esc((state.cats[id]||'Regal '+(k+1)).slice(0,9))}</text>`;});
-  s+=`<text x="360" y="398" text-anchor="middle" class="lbl">Hauptgang-Regale</text></svg>`;
-  $('main').innerHTML=`<h2>Draufsicht</h2><p class="mute">Regal antippen für die Frontansicht. Farbe = Hauptkategorie. Dicke Linien trennen die Gänge.</p>${s}`;
+  for(let g=0;g<=GANGS;g++){const y=Y0+g*P;
+    s+=`<line x1="${AX-4}" y1="${y}" x2="${AX+AW+4}" y2="${y}" stroke="var(--ink)" stroke-width="5" stroke-linecap="round" pointer-events="none"/>`;}
+  // Hauptgang links: oben Regal 1 bis 5, darunter Schrank 1 bis 3
+  const mtxt=(x,y,name,cat)=>`<text x="${x}" y="${y}" text-anchor="middle" class="lbl" font-size="10">${esc(name)}</text>`+(cat?`<text x="${x}" y="${y+15}" text-anchor="middle" font-size="12">${esc(cat.length>12?cat.slice(0,11)+'…':cat)}</text>`:'');
+  TALL.forEach((id,k)=>{const y=Y0+k*62;
+    s+=`<rect class="${cls(id)}" data-view="HG" tabindex="0" role="button" aria-label="${esc(blocks[id].label)}" x="0" y="${y}" width="${MW}" height="58" rx="3" fill="${fillFor(id)}"/>`;
+    s+=mtxt(MW/2,y+24,'Regal '+(k+1),state.cats[id]);});
+  const SY=Y0+TALL.length*62+12;
+  [HL,HL-1,HL-2].filter(i=>i>=1).forEach((i,j)=>{const id=`HL${i}`,y=SY+j*84;
+    s+=`<rect class="${cls(id)}" data-view="HG" tabindex="0" role="button" aria-label="${esc(blocks[id].label)}" x="0" y="${y}" width="${MW}" height="80" rx="3" fill="${fillFor(id)}"/>`;
+    s+=mtxt(MW/2,y+36,'Schrank '+(HL+1-i),state.cats[id]);});
+  s+=`</svg>`;
+  $('main').innerHTML=`<h2>Draufsicht</h2><p class="mute">Regal antippen für die Frontansicht. Farbe = Hauptkategorie. Dicke Linien trennen die Gänge. Zum Vergrößern mit zwei Fingern zoomen.</p><div class="row" style="margin-bottom:8px"><button id="zout" aria-label="Verkleinern">−</button><button id="zin" aria-label="Vergrößern">+</button><button id="zreset">Zurücksetzen</button></div><div id="zw" class="zoomwrap">${s}</div>`;
+  const nw=document.getElementById('zw'); if(nw)nw.scrollLeft=sl;
 }
+
+// ---- Zoom (Zwei-Finger-Geste und Knöpfe) ----
+let zoom=1, pinch=null;
+function setZoom(z,cx,cy){
+  const w=document.getElementById('zw'); if(!w)return;
+  z=Math.max(1,Math.min(4,z)); if(Math.abs(z-zoom)<0.001)return;
+  const r=z/zoom, left=(w.scrollLeft+cx)*r-cx;
+  zoom=z; w.firstElementChild.style.width=(z*100)+'%'; w.scrollLeft=left;
+  window.scrollBy(0,cy*(r-1));
+}
+const tdist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
+$('main').addEventListener('touchstart',e=>{if(e.touches.length===2&&e.target.closest&&e.target.closest('#zw'))pinch={d:tdist(e.touches),z:zoom}},{passive:true});
+$('main').addEventListener('touchmove',e=>{
+  if(!pinch||e.touches.length!==2)return;
+  const w=document.getElementById('zw'); if(!w)return;
+  e.preventDefault();
+  const r=w.getBoundingClientRect();
+  setZoom(pinch.z*tdist(e.touches)/pinch.d,(e.touches[0].clientX+e.touches[1].clientX)/2-r.left,(e.touches[0].clientY+e.touches[1].clientY)/2-r.top);
+},{passive:false});
+$('main').addEventListener('touchend',e=>{if(e.touches.length<2)pinch=null});
+document.addEventListener('gesturestart',e=>{if(e.target.closest&&e.target.closest('#zw'))e.preventDefault()});
+$('main').addEventListener('click',e=>{
+  const id=e.target.id, w=document.getElementById('zw'); if(!w)return;
+  const cx=w.clientWidth/2, cy=Math.min(200,window.innerHeight/3);
+  if(id==='zin')setZoom(zoom*1.5,cx,cy); else if(id==='zout')setZoom(zoom/1.5,cx,cy); else if(id==='zreset')setZoom(1,cx,cy);
+});
 
 // ---- Frontansicht (nur lesen) ----
 function renderView(){
   const v=views[view], hc=hitCells(), hs=view==='HG';
-  const oldSc=document.querySelector('#main .hscroll'); hpos=(oldSc&&lastView===view)?oldSc.scrollLeft:0;
+  const oldSc=document.querySelector('#main .hscroll'); hpos=(oldSc&&lastView===view)?oldSc.scrollLeft:(hs?-1:0);
   const opts=['top',...viewOrder].map(id=>`<option value="${id}"${id===view?' selected':''}>${id==='top'?'← Draufsicht':esc(views[id].label)}</option>`).join('');
-  let h=`<div class="hdr"><button id="back">← Draufsicht</button><select id="vsel" aria-label="Ansicht wählen">${opts}</select></div><h2>${esc(v.label)}</h2><div class="blocks${hs?' hscroll':''}">`;
+  let h=`<div class="hdr"><button id="back">← Draufsicht</button><select id="vsel" aria-label="Ansicht wählen">${opts}</select></div><h2>${esc(v.label)}</h2>${hs?'<div class="hwrap"><button class="harrow" id="harrow" aria-label="Es geht nach links weiter, hier tippen">◀</button>':''}<div class="blocks${hs?' hscroll':''}">`;
   for(const bid of v.blocks){
     const b=blocks[bid];
     h+=`<div class="block${b.cols===1?' narrow':''}">`;
@@ -194,10 +232,10 @@ function renderView(){
     }
     h+='</div></div>';
   }
-  h+=`</div><p class="axis">${hs?'Blick von der Mitte auf die Regale: ganz rechts Regal 1, links davon Regal 2 usw., ganz links Schrank 3. Mit dem Finger seitlich wischen. Fach 1 = oben. ':'Spalte 1 = links, Fach 1 = oben (Blick auf das Regal). '}Fach antippen für alle Präparate.</p>`;
+  h+=`</div>${hs?'</div>':''}<p class="axis">${hs?'Blick von der Mitte auf die Regale: ganz rechts Regal 1, links davon Regal 2 usw., ganz links Schrank 3. Mit dem Finger seitlich wischen. Fach 1 = oben. ':'Spalte 1 = links, Fach 1 = oben (Blick auf das Regal). '}Fach antippen für alle Präparate.</p>`;
   $('main').innerHTML=h;
   const sc=document.querySelector('#main .hscroll');
-  if(sc){sc.scrollLeft=hpos; if(sel&&sel!==lastSel){const tg=sc.querySelector('.cell.sel');if(tg)tg.scrollIntoView({inline:'center',block:'nearest'})}}
+  if(sc){sc.scrollLeft=hpos<0?sc.scrollWidth:hpos; const ar=document.getElementById('harrow'); if(ar){const upd=()=>{ar.style.display=sc.scrollLeft<=2?'none':''}; sc.addEventListener('scroll',upd,{passive:true}); upd(); ar.onclick=()=>sc.scrollBy({left:-160,behavior:'smooth'})} if(sel&&sel!==lastSel){const tg=sc.querySelector('.cell.sel');if(tg)tg.scrollIntoView({inline:'center',block:'nearest'})}}
   lastView=view; lastSel=sel;
 }
 function renderDetail(){
