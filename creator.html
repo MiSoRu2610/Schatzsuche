@@ -62,6 +62,9 @@ button:disabled{opacity:.45;cursor:default}
 .zoomwrap svg{max-width:none}
 .hwrap{position:relative}
 .harrow{position:absolute;top:0;left:0;z-index:3;padding:2px 9px;font-size:13px;line-height:1.4;border:0;border-radius:0 0 10px 0;background:var(--accent);color:#fff;opacity:.9}
+.colhdr{display:grid;gap:5px;margin-top:6px}
+.colhdr span{font-size:11px;font-weight:600;color:var(--mute);text-align:center}
+.sidenote{margin:0 0 10px;padding:8px 10px;border-left:4px solid var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent);border-radius:6px;font-size:13px}
 h2{font-size:15px;margin:0 0 8px}
 details summary{cursor:pointer;font-weight:600}
 </style>
@@ -272,27 +275,34 @@ $('main').addEventListener('click',e=>{
   if(id==='zin')setZoom(zoom*1.5,cx,cy); else if(id==='zout')setZoom(zoom/1.5,cx,cy); else if(id==='zreset')setZoom(1,cx,cy);
 });
 
+// ---- Spaltenreihenfolge: Blick vom Gang auf das Regal ----
+// Linke Gangseite: links Spalte 1, rechts Spalte 4. Rechte Gangseite: links Spalte 4, rechts Spalte 1.
+const isRightSide=id=>/^G\d+-R$/.test(id);
+const colOrder=b=>{const a=[];for(let c=1;c<=b.cols;c++)a.push(c);return isRightSide(b.id)?a.reverse():a};
+const colHdr=b=>`<div class="colhdr" style="grid-template-columns:repeat(${b.cols},1fr)">${colOrder(b).map(c=>`<span>Spalte ${c}</span>`).join('')}</div>`;
+const sideNote=v=>/^G\d+-[LR]$/.test(v.id)?`<p class="sidenote"><b>Du stehst im Gang und schaust auf die ${isRightSide(v.id)?'rechte':'linke'} Gangseite:</b> ${isRightSide(v.id)?'links Spalte 4, rechts Spalte 1':'links Spalte 1, rechts Spalte 4'}. Fach 1 = oben.</p>`:'';
+
 // ---- Frontansicht ----
 function renderView(){
   const v=views[view], hc=hitCells(), hs=view==='HG';
   const oldSc=document.querySelector('#main .hscroll'); hpos=(oldSc&&lastView===view)?oldSc.scrollLeft:(hs?-1:0);
   const opts=['top',...viewOrder].map(id=>`<option value="${id}"${id===view?' selected':''}>${id==='top'?'← Draufsicht':esc(views[id].label)}</option>`).join('');
   let h=`<div class="hdr"><button id="back">← Draufsicht</button><select id="vsel" aria-label="Ansicht wählen">${opts}</select></div>`;
-  h+=`<h2>${esc(v.label)}</h2>${hs?'<div class="hwrap"><button class="harrow" id="harrow" aria-label="Es geht nach links weiter, hier tippen">◀</button>':''}<div class="blocks${hs?' hscroll':''}">`;
+  h+=`<h2>${esc(v.label)}</h2>${sideNote(v)}${hs?'<div class="hwrap"><button class="harrow" id="harrow" aria-label="Es geht nach links weiter, hier tippen">◀</button>':''}<div class="blocks${hs?' hscroll':''}">`;
   for(const bid of v.blocks){
     const b=blocks[bid];
     h+=`<div class="block${b.cols===1?' narrow':''}">`;
     if(v.blocks.length>1)h+=`<div class="mute">${esc(b.label)}</div>`;
     h+=`<input type="text" class="cat" data-b="${bid}" value="${esc(state.cats[bid]||'')}" placeholder="Hauptkategorie" aria-label="Hauptkategorie ${esc(b.label)}">`;
-    h+=`<div class="grid" style="grid-template-columns:repeat(${b.cols},1fr)">`;
-    for(let r=1;r<=b.rows;r++)for(let c=1;c<=b.cols;c++){
+    h+=`${b.cols>1?colHdr(b):''}<div class="grid" style="grid-template-columns:repeat(${b.cols},1fr)">`;
+    for(let r=1;r<=b.rows;r++)for(const c of colOrder(b)){
       const id=`${bid}-${c}-${r}`, d=state.cells[id]||{sub:'',meds:[]};
       const cls='cell'+(hc.has(id)?' hit':'')+(sel===id?' sel':'')+(moving===id?' moving':'');
       h+=`<button class="${cls}" data-cell="${id}" aria-label="${esc(locLabel(id))}"><b>${esc(d.sub||'')}</b>${d.meds.slice(0,3).map(m=>`<span>${esc(m)}</span>`).join('')}${d.meds.length>3?`<span>+${d.meds.length-3} weitere</span>`:''}</button>`;
     }
     h+=`</div></div>`;
   }
-  h+=`</div>${hs?'</div>':''}<p class="axis">${hs?'Blick von der Mitte auf die Regale: ganz rechts Regal 1, links davon Regal 2 usw., ganz links Schrank 3. Mit dem Finger seitlich wischen. ':'Spalte 1 = links. '}Fach 1 = oben. Antippen: bearbeiten, kopieren, einfügen. Gedrückt halten: Inhalt verschieben.</p>`;
+  h+=`</div>${hs?'</div>':''}<p class="axis">${hs?'Blick von der Mitte auf die Regale: ganz rechts Regal 1, links davon Regal 2 usw., ganz links Schrank 3. Mit dem Finger seitlich wischen. ':''}Fach 1 = oben. Antippen: bearbeiten, kopieren, einfügen. Gedrückt halten: Inhalt verschieben.</p>`;
   $('main').innerHTML=h;
   const sc=document.querySelector('#main .hscroll');
   if(sc){sc.scrollLeft=hpos<0?sc.scrollWidth:hpos; const ar=document.getElementById('harrow'); if(ar){const upd=()=>{ar.style.display=sc.scrollLeft<=2?'none':''}; sc.addEventListener('scroll',upd,{passive:true}); upd(); ar.onclick=()=>sc.scrollBy({left:-160,behavior:'smooth'})} if(sel&&sel!==lastSel){const tg=sc.querySelector('.cell.sel');if(tg)tg.scrollIntoView({inline:'center',block:'nearest'})}}
