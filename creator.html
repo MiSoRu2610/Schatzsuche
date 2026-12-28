@@ -107,6 +107,18 @@ details summary{cursor:pointer;font-weight:600}
   </div>
 
   <div class="card">
+    <details id="histcard">
+      <summary>Frühere Stände wiederherstellen</summary>
+      <p class="mute">Jede Speicherung auf GitHub ist ein früherer Stand. Hier holst du einen davon zurück. Der aktuelle Stand wird vorher gesichert.</p>
+      <div class="row"><button id="histload">Liste von GitHub laden</button><button id="histcheck">Alle prüfen</button></div>
+      <p class="mute" id="histmsg" role="status"></p>
+      <div id="histlist"></div>
+      <p class="mute" style="margin-top:12px"><b>Auf diesem Gerät gesichert</b></p>
+      <div id="bklist"></div>
+    </details>
+  </div>
+
+  <div class="card">
     <details>
       <summary>Daten sichern / übertragen</summary>
       <p class="mute">Sicherungskopie als Datei (unverschlüsselt, lesbarer Text) auf dem Handy ablegen oder von dort wieder laden.</p>
@@ -536,34 +548,52 @@ const apiUrl=c=>`https://api.github.com/repos/${c.repo}/contents/${c.path}`;
 const hdr=(c,extra)=>Object.assign({'Authorization':'Bearer '+c.token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},extra||{});
 const hasData=x=>!!x&&(Object.keys(x.cells||{}).length>0||Object.keys(x.cats||{}).length>0);
 const canonS=o=>JSON.stringify(o,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.keys(v).sort().reduce((a,x)=>(a[x]=v[x],a),{}):v);
-let ready=false, pushing=false, again=false, pushTimer=null;
+const hashS=o=>{const s=canonS({cats:o.cats||{},cells:o.cells||{}});let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return s.length+':'+(h>>>0).toString(16)};
+const countF=o=>Object.values((o&&o.cells)||{}).filter(c=>c&&((c.sub&&c.sub.trim())||(c.meds&&c.meds.length))).length;
+const fmtT=iso=>{try{return new Date(iso).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}catch(e){return iso||'?'}};
+const clone=o=>JSON.parse(JSON.stringify({cats:o.cats||{},cells:o.cells||{}}));
+let ready=false, pushing=false, again=false, pushTimer=null, asking=false, rev=0;
+
+// ---- Lokale Sicherungskopien (die letzten 8 Stände, die ersetzt wurden) ----
+const BKKEY='schatz-backups';
+function addBackup(why,st){
+  if(!hasData(st))return;
+  let list=rd(BKKEY)||[]; const h=hashS(st);
+  list=list.filter(b=>b.h!==h);
+  list.unshift({ts:new Date().toISOString(),why,h,n:countF(st),s:clone(st)});
+  list=list.slice(0,8);
+  while(list.length){try{localStorage.setItem(BKKEY,JSON.stringify(list));return}catch(e){list.pop()}}
+}
+
 const STATUS={
   ok:'✓ Auf GitHub gespeichert',
   save:'Speichert auf GitHub …',
   dirty:'Änderung wird gleich auf GitHub gespeichert …',
   wait:'Verbinde mit GitHub …',
-  local:'Nur auf diesem Gerät gespeichert. GitHub ist gerade nicht erreichbar. Zum Nachholen hier tippen.',
+  local:'⚠ NOCH NICHT auf GitHub gespeichert (keine Verbindung). Die Änderungen sind nur auf diesem Gerät. Hier tippen, um es erneut zu versuchen.',
   setup:'Noch nicht mit GitHub verbunden (Karte „GitHub-Verbindung“ unten).',
-  pw:'Das Passwort passt nicht zur Datei auf GitHub. Es wird nichts überschrieben.',
-  token:'GitHub lehnt den Zugangsschlüssel ab (falsch oder abgelaufen). Änderungen bleiben auf diesem Gerät.',
-  conflict:'Auf einem anderen Gerät wurde zwischendurch gespeichert. Zum Synchronisieren hier tippen.'
+  pw:'⚠ Das Passwort passt nicht zur Datei auf GitHub. Es wird nichts überschrieben, aber auch nichts gespeichert. Karte „GitHub-Verbindung“ prüfen.',
+  token:'⚠ GitHub lehnt den Zugangsschlüssel ab (falsch oder abgelaufen). Änderungen bleiben nur auf diesem Gerät.',
+  offline:'Keine Verbindung zu GitHub. Neue Änderungen bleiben auf dem Gerät und werden hochgeladen, sobald wieder Netz da ist.',
+  ask:'⚠ Bitte entscheiden, welcher Stand gilt.'
 };
-function setStatus(k){const el=$('dbstat');if(el)el.textContent=STATUS[k]||k||''}
+function setStatus(k){const el=$('dbstat');if(!el)return;el.textContent=STATUS[k]||k||'';el.style.color=/^⚠/.test(el.textContent)?'#b42318':'';el.style.fontWeight=/^⚠/.test(el.textContent)?'600':''}
 
-async function ghGet(c){
-  const r=await fetch(apiUrl(c)+'?ref='+encodeURIComponent(c.branch)+'&t='+Date.now(),{headers:hdr(c),cache:'no-store'});
+async function ghGet(c,ref){
+  const q='?ref='+encodeURIComponent(ref||c.branch);
+  const r=await fetch(apiUrl(c)+q+'&t='+Date.now(),{headers:hdr(c),cache:'no-store'});
   if(r.status===404)return{missing:true};
   if(r.status===401||r.status===403)throw{auth:true};
   if(!r.ok)throw{status:r.status};
   const j=await r.json();
   let text;
   if(j.content)text=atob(j.content.replace(/\s/g,''));
-  else{const rr=await fetch(apiUrl(c)+'?ref='+encodeURIComponent(c.branch),{headers:hdr(c,{'Accept':'application/vnd.github.raw+json'}),cache:'no-store'});if(!rr.ok)throw{status:rr.status};text=await rr.text()}
+  else{const rr=await fetch(apiUrl(c)+q,{headers:hdr(c,{'Accept':'application/vnd.github.raw+json'}),cache:'no-store'});if(!rr.ok)throw{status:rr.status};text=await rr.text()}
   return{sha:j.sha,text};
 }
-async function ghPut(c,sha){
-  const out=await encryptObj({cats:state.cats,cells:state.cells,published:new Date().toISOString()},c.pw);
-  const body={message:'Schatz-Creator '+new Date().toISOString().slice(0,16).replace('T',' '),content:btoa(out),branch:c.branch};
+async function ghPut(c,sha,snap){
+  const out=await encryptObj({cats:snap.cats,cells:snap.cells,published:new Date().toISOString()},c.pw);
+  const body={message:'Schatz-Creator '+new Date().toISOString().slice(0,16).replace('T',' ')+' ('+countF(snap)+' Fächer)',content:btoa(out),branch:c.branch};
   if(sha)body.sha=sha;
   const r=await fetch(apiUrl(c),{method:'PUT',headers:hdr(c,{'Content-Type':'application/json'}),body:JSON.stringify(body)});
   if(r.status===409||r.status===422)throw{conflict:true};
@@ -571,55 +601,103 @@ async function ghPut(c,sha){
   if(!r.ok)throw{status:r.status};
   return (await r.json()).content.sha;
 }
+const unsynced=()=>{const b=meta().base;return b?hashS(state)!==b:hasData(state)};
 function syncDb(){ // wird von save() aufgerufen
-  const m=meta(); m.dirty=true; setMeta(m);
+  rev++;
   if(!cfg()){setStatus('setup');return}
-  setStatus(ready?'dirty':'local');
-  clearTimeout(pushTimer); pushTimer=setTimeout(push,2500);
+  if(asking)return;
+  if(ready)setStatus('dirty'); else if(!/Verbinde/.test($('dbstat').textContent))setStatus('local');
+  clearTimeout(pushTimer); pushTimer=setTimeout(push,2000);
 }
 async function push(){
-  const c=cfg(); if(!c||!ready)return;
+  const c=cfg(); if(!c||!ready||asking)return;
   if(pushing){again=true;return}
   pushing=true; clearTimeout(pushTimer); setStatus('save');
+  const snap=clone(state), h=hashS(snap);
+  let retryStart=false;
   try{
-    const m=meta();
-    const sha=await ghPut(c,m.sha);
-    const m2=meta(); m2.sha=sha; m2.dirty=false; setMeta(m2);
-    setStatus('ok');
+    const sha=await ghPut(c,meta().sha,snap);
+    setMeta({sha,base:h,ts:new Date().toISOString()});
+    if(hashS(state)!==h)again=true; else setStatus('ok');
   }catch(e){
-    if(e&&e.conflict){ready=false;setStatus('conflict')}
+    if(e&&e.conflict){ready=false;retryStart=true}   // jemand hat zwischendurch gespeichert: neu abgleichen
     else if(e&&e.auth)setStatus('token');
     else setStatus('local');
   }finally{
     pushing=false;
-    if(again&&ready){again=false;push()}
+    if(retryStart)ghStart();
+    else if(again&&ready){again=false;push()}
   }
+}
+function mergeStates(a,b){ // a = dieses Gerät, b = GitHub; nichts geht verloren
+  const out={cats:Object.assign({},b.cats,a.cats),cells:{}};
+  for(const id of new Set([...Object.keys(a.cells||{}),...Object.keys(b.cells||{})])){
+    const x=(a.cells||{})[id], y=(b.cells||{})[id];
+    if(!x||!y){out.cells[id]=clone({cells:{k:x||y}}).cells.k;continue}
+    const meds=[...(x.meds||[])]; for(const m of (y.meds||[]))if(!meds.includes(m))meds.push(m);
+    out.cells[id]={sub:x.sub||y.sub||'',meds};
+  }
+  return out;
+}
+function takeState(st,g){ // Stand übernehmen, der mit GitHub übereinstimmt
+  state=clone(st); sel=null;
+  try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}
+  setMeta({sha:g.sha,base:hashS(state),ts:new Date().toISOString()});
+  ready=true; setStatus('ok'); renderResults(); render();
+}
+function askWhich(local,remote,g,pub){
+  asking=true; ready=false; setStatus('ask');
+  addBackup('Dieses Gerät, vor dem Abgleich '+fmtT(new Date().toISOString()),local);
+  addBackup('GitHub, vor dem Abgleich '+fmtT(new Date().toISOString()),remote);
+  const ov=document.createElement('div');
+  ov.style.cssText='position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto';
+  ov.innerHTML=`<div style="background:var(--card);color:var(--ink);border-radius:14px;padding:16px;max-width:420px;width:100%">
+    <h2 style="margin:0 0 8px">Zwei verschiedene Stände</h2>
+    <p style="margin:0 0 10px">Auf diesem Gerät und auf GitHub liegen unterschiedliche Daten. Es geht nichts verloren: Beide Stände werden vorher gesichert.</p>
+    <p class="mute" style="margin:0 0 12px">Dieses Gerät: <b>${countF(local)}</b> Fächer mit Inhalt.<br>GitHub: <b>${countF(remote)}</b> Fächer mit Inhalt${pub?' (gespeichert '+esc(fmtT(pub))+')':''}.</p>
+    <div style="display:grid;gap:8px">
+      <button class="primary" id="ask-merge">Beides zusammenführen (empfohlen)</button>
+      <button id="ask-local">Stand von diesem Gerät behalten</button>
+      <button id="ask-remote">Stand von GitHub laden</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+  const done=(st,push_)=>{
+    ov.remove(); asking=false;
+    if(push_){state=clone(st);sel=null;try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}ready=true;setMeta({sha:g.sha,base:hashS(remote),ts:new Date().toISOString()});renderResults();render();push()}
+    else takeState(st,g);
+  };
+  $('ask-merge').onclick=()=>done(mergeStates(local,remote),true);
+  $('ask-local').onclick=()=>done(local,true);
+  $('ask-remote').onclick=()=>done(remote,false);
 }
 async function ghStart(){
   const c=cfg(); ready=false;
   if(!c){setStatus('setup');return}
+  if(asking)return;
   setStatus('wait');
+  const rev0=rev;
   try{
     const g=await ghGet(c), m=meta();
-    if(g.missing){ready=true;if(Object.keys(state.cells).length||Object.keys(state.cats).length)await push();else setStatus('ok');return}
+    if(g.missing){ready=true;if(hasData(state))await push();else setStatus('ok');return}
     let remote;
     try{remote=await decryptText(g.text,c.pw)}catch(e){setStatus('pw');return}
     const rs={cats:remote.cats||{},cells:remote.cells||{}};
-    if(m.dirty&&g.sha===m.sha){ready=true;await push();return}   // nur lokal geändert
-    if(m.dirty&&g.sha!==m.sha){                                    // an beiden Stellen geändert
-      try{localStorage.setItem('medlager-v1-pre-db',JSON.stringify(state))}catch(e){}
-      setToast('Auf GitHub gab es einen neueren Stand. Er wurde geladen. Die Änderungen von diesem Gerät liegen als Notfallkopie bereit (unter „Daten sichern“).');
+    const lh=hashS(state), rh=hashS(rs);
+    if(lh===rh){setMeta({sha:g.sha,base:rh,ts:new Date().toISOString()});ready=true;setStatus('ok');return}
+    const edited=rev!==rev0;
+    const localChanged=edited||(m.base?lh!==m.base:hasData(state));
+    const remoteChanged=!m.sha||g.sha!==m.sha;
+    if(!hasData(state)){takeState(rs,g);return}
+    if(!localChanged&&remoteChanged){
+      addBackup('Dieses Gerät, vor dem Laden von GitHub',state);
+      takeState(rs,g);
+      setToast('Neuerer Stand von GitHub geladen (Fächer mit Inhalt: '+countF(rs)+').');
+      return;
     }
-    if(!m.sha&&hasData(state)&&canonS(state)!==canonS(rs)){
-      try{localStorage.setItem('medlager-v1-pre-db',JSON.stringify(state))}catch(e){}
-      setToast('Stand von GitHub geladen. Die bisherigen Daten von diesem Gerät liegen als Notfallkopie bereit (unter „Daten sichern“).');
-    }
-    state=rs; sel=null;
-    try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}
-    setMeta({sha:g.sha,dirty:false}); ready=true; setStatus('ok');
-    renderResults(); render();
+    if(localChanged&&!remoteChanged){ready=true;await push();return}
+    askWhich(clone(state),rs,g,remote.published);
   }catch(e){
-    if(e&&e.auth)setStatus('token'); else setStatus('local');
+    if(e&&e.auth)setStatus('token'); else setStatus(unsynced()?'local':'offline');
   }
 }
 function parseRepo(v){return v.trim().replace(/^https?:\/\/github\.com\//i,'').replace(/\.git$/,'').replace(/^\/+|\/+$/g,'').split('/').slice(0,2).join('/')}
@@ -673,7 +751,67 @@ $('ghoff').onclick=()=>{
 };
 $('dbstat').style.cursor='pointer';
 $('dbstat').onclick=()=>{const t=$('dbstat').textContent;if(!cfg()||/Passwort|Zugangsschl/.test(t)){$('ghcard').open=true;$('ghcard').scrollIntoView({block:'center'})}else ghStart()};
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&meta().dirty&&ready)push()});
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='hidden'){if(ready&&unsynced())push()}
+  else if(cfg()&&!asking&&!pushing)ghStart();   // beim Zurückkehren in die App: auf neuere Stände prüfen
+});
+setInterval(()=>{if(cfg()&&!asking&&!pushing&&document.visibilityState==='visible'&&unsynced()){if(ready)push();else if(/NOCH NICHT|Keine Verbindung/.test($('dbstat').textContent))ghStart()}},30000);
+window.addEventListener('online',()=>{if(cfg()&&!asking&&!pushing){if(ready)push();else ghStart()}});
+// ---- Frühere Stände ----
+const histItems=[];
+function restoreState(st,label){
+  if(!confirm('Diesen Stand laden?\n'+label+' ('+countF(st)+' Fächer mit Inhalt)\nDer aktuelle Stand wird vorher gesichert.'))return;
+  addBackup('Vor dem Wiederherstellen',state);
+  state=clone(st); sel=null; save(); renderResults(); render(); renderBk();
+  $('histmsg').textContent='Wiederhergestellt: '+countF(state)+' Fächer mit Inhalt. Der Stand wird jetzt auf GitHub gespeichert.';
+}
+function renderHist(){
+  const el=$('histlist'); el.innerHTML='';
+  histItems.forEach((it,i)=>{
+    const d=document.createElement('div'); d.className='row'; d.style.cssText='justify-content:space-between;margin:6px 0';
+    d.innerHTML=`<span style="flex:1;min-width:150px">${esc(fmtT(it.date))}<br><span class="mute">${it.n!=null?'<b>'+it.n+'</b> Fächer mit Inhalt':esc((it.msg||'').slice(0,60))}</span></span><button data-i="${i}">${it.n!=null?'Laden':'Prüfen'}</button>`;
+    el.appendChild(d);
+  });
+}
+function renderBk(){
+  const el=$('bklist'); el.innerHTML='';
+  const items=(rd(BKKEY)||[]).map(b=>({label:fmtT(b.ts)+' · '+b.why,n:b.n,st:b.s}));
+  try{const e=JSON.parse(localStorage.getItem('medlager-v1-pre-db')||'null');if(e&&hasData(e))items.push({label:'Notfallkopie (älter)',n:countF(e),st:{cats:e.cats||{},cells:e.cells||{}}})}catch(e){}
+  if(!items.length){el.innerHTML='<p class="mute">Noch keine.</p>';return}
+  items.forEach((it,i)=>{
+    const d=document.createElement('div'); d.className='row'; d.style.cssText='justify-content:space-between;margin:6px 0';
+    d.innerHTML=`<span style="flex:1;min-width:150px">${esc(it.label)}<br><span class="mute"><b>${it.n}</b> Fächer mit Inhalt</span></span><button data-i="${i}">Laden</button>`;
+    d.querySelector('button').onclick=()=>restoreState(it.st,it.label);
+    el.appendChild(d);
+  });
+}
+async function checkItem(it){
+  const c=cfg(), g=await ghGet(c,it.sha); if(g.missing)throw 0;
+  const o=await decryptText(g.text,c.pw); it.st={cats:o.cats||{},cells:o.cells||{}}; it.n=countF(it.st);
+}
+$('histload').onclick=async()=>{
+  const c=cfg(), msg=$('histmsg'); if(!c){msg.textContent='Erst mit GitHub verbinden.';return}
+  msg.textContent='Lade die Liste …';
+  try{
+    const r=await fetch(`https://api.github.com/repos/${c.repo}/commits?path=${encodeURIComponent(c.path)}&sha=${encodeURIComponent(c.branch)}&per_page=40&t=${Date.now()}`,{headers:hdr(c),cache:'no-store'});
+    if(!r.ok)throw 0;
+    const list=await r.json(); histItems.length=0;
+    for(const x of list)histItems.push({sha:x.sha,date:x.commit.committer.date,msg:x.commit.message,n:null,st:null});
+    msg.textContent=histItems.length+' Stände gefunden. „Prüfen“ zeigt, wie viele Fächer ein Stand enthält.'; renderHist();
+  }catch(e){msg.textContent='Die Liste konnte nicht geladen werden.'}
+};
+$('histcheck').onclick=async()=>{
+  const msg=$('histmsg'); let k=0;
+  for(const it of histItems){ if(it.n!=null)continue; k++; msg.textContent='Prüfe Stand '+k+' …'; try{await checkItem(it)}catch(e){it.n=0} renderHist() }
+  msg.textContent='Fertig.';
+};
+$('histlist').onclick=async e=>{
+  const b=e.target.closest('button'); if(!b)return; const it=histItems[+b.dataset.i];
+  if(it.n==null){b.disabled=true;b.textContent='…';try{await checkItem(it)}catch(err){it.n=0}renderHist()}
+  else restoreState(it.st,fmtT(it.date));
+};
+$('histcard').addEventListener('toggle',()=>{if($('histcard').open)renderBk()});
+
 $('prekopie').onclick=()=>{
   let v=null;try{v=localStorage.getItem('medlager-v1-pre-db')}catch(e){}
   $('json').value=v||'';
