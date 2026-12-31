@@ -89,6 +89,14 @@ details summary{cursor:pointer;font-weight:600}
 .sws button.sw.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
 .sws button.sw.auto{font-size:11px;width:auto;padding:0 10px;border-radius:15px}
 .esaved{font-size:12px;color:var(--accent);min-height:1.2em;margin:6px 0 0}
+
+/* Behandlungszimmer: freie Liste im Regal-Look */
+.bz{display:block;width:100%;margin-top:16px;text-align:left;padding:12px 14px 14px;border:4px solid var(--ink);border-top-width:8px;border-radius:6px;background:var(--bzfill,var(--shelf))}
+.bz b{display:block;font-size:15px}.bz span{display:block;color:var(--mute);font-size:13px;margin-top:2px}
+.bz.hit{border-color:var(--hit);box-shadow:0 0 0 3px color-mix(in srgb,var(--hit) 40%,transparent)}
+.cell.big{min-height:180px;padding:12px 14px}
+.cell.big span.li{font-size:14px;margin:0 0 3px;color:var(--ink)}
+.block.bzblock{flex:1 1 100%}
 </style>
 </head>
 <body>
@@ -179,7 +187,8 @@ const hb=[];
 const TALL=['HR4','HR3','HR2','HR1','HR5']; // Regal 1..5; IDs bleiben stabil, damit bestehende Einträge nicht wandern
 TALL.forEach((id,k)=>hb.push({id,label:`Hauptgang Regal ${k+1} (hoch)`,cols:1,rows:k===0?6:HR_ROWS})); // Regal 1 hat 6 Böden
 for(let i=HL;i>=1;i--)hb.push({id:`HL${i}`,label:`Hauptgang Schrank ${HL+1-i} (klein)`,cols:2,rows:HL_ROWS});
-addView('HG','Hauptgang-Regale',hb.slice().reverse()); // Blick auf die Regale: links Schrank 3 ... rechts Regal 1
+addView('HG','Hauptgang-Regale',hb.slice().reverse());
+addView('BZ','Im Behandlungszimmer',[{id:'BZ',label:'Im Behandlungszimmer',cols:1,rows:1}]); // freie Liste ohne Etagen (Zelle BZ-1-1) // Blick auf die Regale: links Schrank 3 ... rechts Regal 1
 
 // ---- Daten ----
 const seed=()=>({
@@ -205,6 +214,7 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
 const parse=id=>{const m=id.match(/^(.*)-(\d+)-(\d+)$/);return{block:m[1],col:+m[2],row:+m[3]}};
 function locLabel(id){const p=parse(id),b=blocks[p.block];
+  if(p.block==='BZ')return b.label;
   return `${b.label}${b.cols>1?` · ${/^HL/.test(p.block)?(p.col===1?'linke Spalte':'rechte Spalte'):'Spalte '+p.col}`:''} · Fach ${p.row} (von oben)`;}
 function hue(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h}
 // ---- Farben (gespeichert in cats unter "~farbe:<Block>", damit alle Sync-/Sicherungswege sie mitnehmen) ----
@@ -254,6 +264,8 @@ const hitCells=()=>new Set(hits.map(h=>h.cell));
 const hitBlocks=()=>new Set(hits.map(h=>parse(h.cell).block));
 
 // ---- Draufsicht ----
+function bzCard(){const d=state.cells['BZ-1-1']||{meds:[]},n=d.meds.length,k=colorOf('BZ');
+  return `<button class="bz${hitBlocks().has('BZ')?' hit':''}" data-view="BZ" style="${k?`--bzfill:${rgbaOf(k,.5)}`:''}"><b>Im Behandlungszimmer</b><span>${n?`${n} Präparat${n>1?'e':''}`:'Noch leer'} · antippen für die Liste</span></button>`}
 function renderTop(){
   const hbk=hitBlocks(), dim=q&&hbk.size?' dim':'';
   const cls=id=>'shelf'+(hbk.has(id)?' hit':'');
@@ -287,7 +299,7 @@ function renderTop(){
     s+=`<rect class="${cls(id)}" data-view="HG" data-block="${id}" tabindex="0" role="button" aria-label="${esc(blocks[id].label)}" x="0" y="${y}" width="${MW}" height="80" rx="3" fill="${fillFor(id)}"/>`;
     s+=mtxt(MW/2,y+36,'Schrank '+(HL+1-i),state.cats[id]);});
   s+=`</svg>`;
-  $('main').innerHTML=`<h2>Draufsicht</h2><p class="mute">Regal antippen für die Frontansicht. Farbe = Hauptkategorie. Dicke Linien trennen die Gänge. Zum Vergrößern mit zwei Fingern zoomen.</p><div class="row" style="margin-bottom:8px"><button id="zout" aria-label="Verkleinern">−</button><button id="zin" aria-label="Vergrößern">+</button><button id="zreset">Zurücksetzen</button></div><div id="zw" class="zoomwrap">${s}</div>`;
+  $('main').innerHTML=`<h2>Draufsicht</h2><p class="mute">Regal antippen für die Frontansicht. Farbe = Hauptkategorie. Dicke Linien trennen die Gänge. Zum Vergrößern mit zwei Fingern zoomen.</p><div class="row" style="margin-bottom:8px"><button id="zout" aria-label="Verkleinern">−</button><button id="zin" aria-label="Vergrößern">+</button><button id="zreset">Zurücksetzen</button></div><div id="zw" class="zoomwrap">${s}</div>${bzCard()}`;
   const nw=document.getElementById('zw'); if(nw)nw.scrollLeft=sl;
 }
 
@@ -322,11 +334,13 @@ $('main').addEventListener('click',e=>{
 const isRightSide=id=>/^G\d+-R$/.test(id);
 const colOrder=b=>{const a=[];for(let c=1;c<=b.cols;c++)a.push(c);return isRightSide(b.id)?a.reverse():a};
 const colHdr=b=>`<div class="colhdr" style="grid-template-columns:repeat(${b.cols},1fr)">${colOrder(b).map(c=>`<span>${colName(b.id,c)}</span>`).join('')}</div>`;
-const sideNote=v=>/^G\d+-[LR]$/.test(v.id)?`<p class="sidenote"><b>Du stehst im Gang und schaust auf die ${isRightSide(v.id)?'rechte':'linke'} Gangseite:</b> ${isRightSide(v.id)?'links Spalte 4, rechts Spalte 1':'links Spalte 1, rechts Spalte 4'}. Fach 1 = oben.</p>`:'';
+const sideNote=v=>v.id==='BZ'?'<p class="sidenote">Medikamente, die nur im Behandlungszimmer aufbewahrt werden. Eine freie Liste, ohne Etagen.</p>':/^G\d+-[LR]$/.test(v.id)?`<p class="sidenote"><b>Du stehst im Gang und schaust auf die ${isRightSide(v.id)?'rechte':'linke'} Gangseite:</b> ${isRightSide(v.id)?'links Spalte 4, rechts Spalte 1':'links Spalte 1, rechts Spalte 4'}. Fach 1 = oben.</p>`:'';
 
 // ---- Frontansicht ----
 // Kachel: nur Titel + Anzahl (Details per Antippen)
-const cellInner=d=>{const n=d.meds.length,cnt=n?`${n} Präparat${n>1?'e':''}`:'';
+const cellInner=(d,id)=>{
+  if(id&&/^BZ-/.test(id)){const k=d.meds.length;return (d.sub?`<b>${esc(d.sub)}</b>`:'')+(k?d.meds.map(m=>`<span class="li">• ${esc(m)}</span>`).join(''):`<span class="n nomed">${'Noch nichts eingetragen. Zum Eintragen antippen.'}</span>`)}
+  const n=d.meds.length,cnt=n?`${n} Präparat${n>1?'e':''}`:'';
   if(d.sub)return `<b>${esc(d.sub)}</b>${cnt?`<span class="n">${cnt}</span>`:''}`;
   if(n)return `<b>${esc(d.meds.slice(0,2).join(', '))}${n>2?' …':''}</b><span class="n">${cnt}</span>`;
   return '';};
@@ -338,7 +352,7 @@ function renderView(){
   h+=`<h2>${esc(v.label)}</h2>${sideNote(v)}${hs?'<div class="hwrap"><button class="harrow" id="harrow" aria-label="Es geht nach links weiter, hier tippen">◀</button>':''}<div class="blocks${hs?' hscroll':''}">`;
   for(const bid of v.blocks){
     const b=blocks[bid];
-    h+=`<div class="block${b.cols===1?' narrow':(hs?' wide':'')}" data-bid="${bid}"${tintStyle(bid)}>`;
+    h+=`<div class="block${bid==='BZ'?' bzblock':b.cols===1?' narrow':(hs?' wide':'')}" data-bid="${bid}"${tintStyle(bid)}>`;
     if(v.blocks.length>1)h+=`<div class="mute">${esc(b.label)}</div>`;
     h+=`<input type="text" class="cat" data-b="${bid}" value="${esc(state.cats[bid]||'')}" placeholder="Hauptkategorie" aria-label="Hauptkategorie ${esc(b.label)}">`;
     {const cur=colorOf(bid), isG=/^G\d/.test(bid);
@@ -346,8 +360,8 @@ function renderView(){
     h+=`${b.cols>1?`<div class="gs" data-gs="${bid}"><div class="gsin" style="--n:${b.cols}">${colHdr(b)}`:''}<div class="grid" style="grid-template-columns:repeat(${b.cols},1fr)">`;
     for(let r=1;r<=b.rows;r++)for(const c of colOrder(b)){
       const id=`${bid}-${c}-${r}`, d=state.cells[id]||{sub:'',meds:[]};
-      const cls='cell'+(hc.has(id)?' hit':'')+(sel===id?' sel':'')+(moving===id?' moving':'');
-      h+=`<button class="${cls}" data-cell="${id}" aria-label="${esc(locLabel(id))}">${cellInner(d)}</button>`;
+      const cls='cell'+(/^BZ-/.test(id)?' big':'')+(hc.has(id)?' hit':'')+(sel===id?' sel':'')+(moving===id?' moving':'');
+      h+=`<button class="${cls}" data-cell="${id}" aria-label="${esc(locLabel(id))}">${cellInner(d,id)}</button>`;
     }
     h+=`</div>${b.cols>1?'</div></div>':''}</div>`;
   }
@@ -523,7 +537,7 @@ function flushEdit(){
   if(f.sub===(cur.sub||'')&&f.meds.join('\n')===cur.meds.join('\n'))return;
   if(f.sub||f.meds.length)state.cells[sel]=f;else delete state.cells[sel];
   save();
-  const el=document.querySelector(`#main [data-cell="${sel}"]`); if(el)el.innerHTML=cellInner(state.cells[sel]||{sub:'',meds:[]});
+  const el=document.querySelector(`#main [data-cell="${sel}"]`); if(el)el.innerHTML=cellInner(state.cells[sel]||{sub:'',meds:[]},sel);
   renderResults(); $('json').value=JSON.stringify(state);
   const m=$('esaved'); if(m)m.textContent='✓ automatisch gespeichert';
 }
