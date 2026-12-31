@@ -263,15 +263,13 @@ $('main').addEventListener('click',e=>{
 const isRightSide=id=>/^G\d+-R$/.test(id);
 const colOrder=b=>{const a=[];for(let c=1;c<=b.cols;c++)a.push(c);return isRightSide(b.id)?a.reverse():a};
 const colHdr=b=>`<div class="colhdr" style="grid-template-columns:repeat(${b.cols},1fr)">${colOrder(b).map(c=>`<span>${colName(b.id,c)}</span>`).join('')}</div>`;
-const sideNote=v=>v.id==='BZ'?'<p class="sidenote">Medikamente, die nur im Behandlungszimmer aufbewahrt werden. Freie Kategorien, ohne Etagen. Die Farbe kommt von der gleichnamigen Hauptkategorie im Keller.</p>':/^G\d+-[LR]$/.test(v.id)?`<p class="sidenote"><b>Du stehst im Gang und schaust auf die ${isRightSide(v.id)?'rechte':'linke'} Gangseite:</b> ${isRightSide(v.id)?'links Spalte 4, rechts Spalte 1':'links Spalte 1, rechts Spalte 4'}. Fach 1 = oben.</p>`:'';
+const sideNote=v=>v.id==='BZ'?'<p class="sidenote">Medikamente, die im Behandlungszimmer aufbewahrt werden. Freie Kategorien, ohne Etagen.</p>':/^G\d+-[LR]$/.test(v.id)?`<p class="sidenote"><b>Du stehst im Gang und schaust auf die ${isRightSide(v.id)?'rechte':'linke'} Gangseite:</b> ${isRightSide(v.id)?'links Spalte 4, rechts Spalte 1':'links Spalte 1, rechts Spalte 4'}. Fach 1 = oben.</p>`:'';
 
 // ---- Frontansicht (nur lesen) ----
-// ---- Behandlungszimmer: Kategorien (je Kategorie ein Eintrag BZ-1-<n>), Farbe aus gleichnamiger Keller-Hauptkategorie ----
+// ---- Behandlungszimmer: Kategorien (je Kategorie ein Eintrag BZ-1-<n>), Farbe frei wählbar (cats['~farbe:BZ-1-n']) ----
 const BZ_EDIT=false;
-function bzTint(name){const n=norm((name||'').trim());if(!n)return '';let auto=null;
-  for(const id of Object.keys(blocks)){if(id==='BZ')continue;const c=state.cats[id];if(c&&norm(c.trim())===n){const k=colorOf(id);if(k)return rgbaOf(k,.3);if(!auto)auto=c}}
-  return auto?`hsl(${hue(auto)} 55% 60% / .3)`:''}
-const bzStyle=name=>{const t=bzTint(name);return t?` style="--tint:${t}"`:''};
+function bzTint(id){const k=colorOf(id);return k?rgbaOf(k,.3):''}
+const bzStyle=id=>{const t=bzTint(id);return t?` style="--tint:${t}"`:''};
 const rowList=b=>{const a=[];
   if(b.id!=='BZ'){for(let r=1;r<=b.rows;r++)a.push(r);return a}
   let mx=0;for(let r=1;r<=b.rows;r++){const d=state.cells[`BZ-1-${r}`];if(d&&((d.sub&&d.sub.trim())||(d.meds&&d.meds.length))){a.push(r);mx=r}}
@@ -296,12 +294,12 @@ function renderView(){
     for(const r of rowList(b))for(const c of colOrder(b)){
       const id=`${bid}-${c}-${r}`, d=state.cells[id]||{sub:'',meds:[]};
       const cls='cell'+(/^BZ-/.test(id)?' big':'')+(hc.has(id)?' hit':'')+(sel===id?' sel':'');
-      h+=`<button class="${cls}" data-cell="${id}"${/^BZ-/.test(id)?bzStyle(d.sub):''} aria-label="${esc(locLabel(id))}">${cellInner(d,id)}</button>`;
+      h+=`<button class="${cls}" data-cell="${id}"${/^BZ-/.test(id)?bzStyle(id):''} aria-label="${esc(locLabel(id))}">${cellInner(d,id)}</button>`;
     }
     h+=(bid==='BZ'&&!rowList(b).length?'<p class="mute">Noch nichts eingetragen.</p>':'')+'</div>'+(b.cols>1?'</div></div>':'')+'</div>';
   }
   h+=`</div>${hs?'</div>':''}<p class="axis">${hs?'Blick von der Mitte auf die Regale: ganz rechts Regal 1, links davon Regal 2 usw., ganz links Schrank 3. Mit dem Finger seitlich wischen. Fach 1 = oben. ':''}${hs?'':'Seitlich wischen für die weiteren Spalten. '}Fach antippen für alle Präparate.</p>`;
-  if(view==='BZ')h=h.replace(/<p class="axis">[\s\S]*$/,'<p class="axis">Kategorie antippen für alle Präparate. Die Farbe kommt von der gleichnamigen Hauptkategorie im Keller.</p>');
+  if(view==='BZ')h=h.replace(/<p class="axis">[\s\S]*$/,'<p class="axis">Kategorie antippen für alle Präparate.</p>');
   $('main').innerHTML=h;
   const sc=document.querySelector('#main .hscroll');
   if(sc){sc.scrollLeft=hpos<0?(focusBlock?centerPos(sc,focusBlock):sc.scrollWidth):hpos; focusBlock=null; const ar=document.getElementById('harrow'); if(ar){const upd=()=>{ar.style.display=sc.scrollLeft<=2?'none':''}; sc.addEventListener('scroll',upd,{passive:true}); upd(); ar.onclick=()=>sc.scrollBy({left:-160,behavior:'smooth'})} if(sel&&sel!==lastSel){const tg=sc.querySelector('.cell.sel');if(tg)tg.scrollIntoView({inline:'center',block:'nearest'})}}

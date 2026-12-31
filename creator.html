@@ -255,6 +255,7 @@ function doMove(from,to){
   if(from===to){render();return}
   const before=snap(), a=state.cells[from], b=state.cells[to];
   delete state.cells[from];
+  if(/^BZ-/.test(from)){const fk=state.cats['~farbe:'+from];delete state.cats['~farbe:'+from];if(fk&&!b)state.cats['~farbe:'+to]=fk}
   state.cells[to]=b?{sub:b.sub||a.sub,meds:[...b.meds,...a.meds.filter(m=>!b.meds.some(x=>norm(x)===norm(m)))]}:a;
   save();renderResults();render();
   setToast(b?'Angehängt.':'Verschoben.',before);
@@ -334,15 +335,13 @@ $('main').addEventListener('click',e=>{
 const isRightSide=id=>/^G\d+-R$/.test(id);
 const colOrder=b=>{const a=[];for(let c=1;c<=b.cols;c++)a.push(c);return isRightSide(b.id)?a.reverse():a};
 const colHdr=b=>`<div class="colhdr" style="grid-template-columns:repeat(${b.cols},1fr)">${colOrder(b).map(c=>`<span>${colName(b.id,c)}</span>`).join('')}</div>`;
-const sideNote=v=>v.id==='BZ'?'<p class="sidenote">Medikamente, die nur im Behandlungszimmer aufbewahrt werden. Freie Kategorien, ohne Etagen. Die Farbe kommt von der gleichnamigen Hauptkategorie im Keller.</p>':/^G\d+-[LR]$/.test(v.id)?`<p class="sidenote"><b>Du stehst im Gang und schaust auf die ${isRightSide(v.id)?'rechte':'linke'} Gangseite:</b> ${isRightSide(v.id)?'links Spalte 4, rechts Spalte 1':'links Spalte 1, rechts Spalte 4'}. Fach 1 = oben.</p>`:'';
+const sideNote=v=>v.id==='BZ'?'<p class="sidenote">Medikamente, die im Behandlungszimmer aufbewahrt werden. Freie Kategorien, ohne Etagen.</p>':/^G\d+-[LR]$/.test(v.id)?`<p class="sidenote"><b>Du stehst im Gang und schaust auf die ${isRightSide(v.id)?'rechte':'linke'} Gangseite:</b> ${isRightSide(v.id)?'links Spalte 4, rechts Spalte 1':'links Spalte 1, rechts Spalte 4'}. Fach 1 = oben.</p>`:'';
 
 // ---- Frontansicht ----
-// ---- Behandlungszimmer: Kategorien (je Kategorie ein Eintrag BZ-1-<n>), Farbe aus gleichnamiger Keller-Hauptkategorie ----
+// ---- Behandlungszimmer: Kategorien (je Kategorie ein Eintrag BZ-1-<n>), Farbe frei wählbar (cats['~farbe:BZ-1-n']) ----
 const BZ_EDIT=true;
-function bzTint(name){const n=norm((name||'').trim());if(!n)return '';let auto=null;
-  for(const id of Object.keys(blocks)){if(id==='BZ')continue;const c=state.cats[id];if(c&&norm(c.trim())===n){const k=colorOf(id);if(k)return rgbaOf(k,.3);if(!auto)auto=c}}
-  return auto?`hsl(${hue(auto)} 55% 60% / .3)`:''}
-const bzStyle=name=>{const t=bzTint(name);return t?` style="--tint:${t}"`:''};
+function bzTint(id){const k=colorOf(id);return k?rgbaOf(k,.3):''}
+const bzStyle=id=>{const t=bzTint(id);return t?` style="--tint:${t}"`:''};
 const rowList=b=>{const a=[];
   if(b.id!=='BZ'){for(let r=1;r<=b.rows;r++)a.push(r);return a}
   let mx=0;for(let r=1;r<=b.rows;r++){const d=state.cells[`BZ-1-${r}`];if(d&&((d.sub&&d.sub.trim())||(d.meds&&d.meds.length))){a.push(r);mx=r}}
@@ -372,12 +371,12 @@ function renderView(){
     for(const r of rowList(b))for(const c of colOrder(b)){
       const id=`${bid}-${c}-${r}`, d=state.cells[id]||{sub:'',meds:[]};
       const cls='cell'+(/^BZ-/.test(id)?' big':'')+(hc.has(id)?' hit':'')+(sel===id?' sel':'')+(moving===id?' moving':'');
-      h+=`<button class="${cls}" data-cell="${id}"${/^BZ-/.test(id)?bzStyle(d.sub):''} aria-label="${esc(locLabel(id))}">${cellInner(d,id)}</button>`;
+      h+=`<button class="${cls}" data-cell="${id}"${/^BZ-/.test(id)?bzStyle(id):''} aria-label="${esc(locLabel(id))}">${cellInner(d,id)}</button>`;
     }
     h+=`</div>${b.cols>1?'</div></div>':''}</div>`;
   }
   h+=`</div>${hs?'</div>':''}<p class="axis">${hs?'Blick von der Mitte auf die Regale: ganz rechts Regal 1, links davon Regal 2 usw., ganz links Schrank 3. Mit dem Finger seitlich wischen. ':''}${hs?'':'Seitlich wischen für die weiteren Spalten. '}Fach 1 = oben. Antippen: bearbeiten, kopieren, einfügen. Gedrückt halten: Inhalt verschieben.</p>`;
-  if(view==='BZ')h=h.replace(/<p class="axis">[\s\S]*$/,'<p class="axis">Kategorie antippen: bearbeiten, kopieren, einfügen. Gedrückt halten: Inhalt verschieben. Die Farbe kommt von der gleichnamigen Hauptkategorie im Keller.</p>');
+  if(view==='BZ')h=h.replace(/<p class="axis">[\s\S]*$/,'<p class="axis">Kategorie antippen: bearbeiten, kopieren, einfügen. Gedrückt halten: Inhalt verschieben.</p>');
   $('main').innerHTML=h;
   const sc=document.querySelector('#main .hscroll');
   if(sc){sc.scrollLeft=hpos<0?(focusBlock?centerPos(sc,focusBlock):sc.scrollWidth):hpos; focusBlock=null; const ar=document.getElementById('harrow'); if(ar){const upd=()=>{ar.style.display=sc.scrollLeft<=2?'none':''}; sc.addEventListener('scroll',upd,{passive:true}); upd(); ar.onclick=()=>sc.scrollBy({left:-160,behavior:'smooth'})} if(sel&&sel!==lastSel){const tg=sc.querySelector('.cell.sel');if(tg)tg.scrollIntoView({inline:'center',block:'nearest'})}}
@@ -393,8 +392,8 @@ function renderEditor(){
   ed.innerHTML=`<h2>${esc(locLabel(sel))}</h2>
   <div class="row" style="margin-bottom:8px"><button id="ecopy">Kopieren</button><button id="epaste"${clip?'':' disabled'}>Einfügen</button><button id="eappend"${clip?'':' disabled'}>Anhängen</button><button id="emove">Ganzes Fach verschieben</button><button id="emeds2">Einzelne Präparate verschieben</button></div>
   <p class="mute" id="clipinfo" style="margin:0 0 8px">Zwischenablage: ${clip?esc(clip.sub||clip.meds[0]||'(Inhalt)')+' ('+clip.meds.length+' Präparate)':'leer'}</p>
-  <label class="mute" for="esub">${isBZ?'Kategorie (Farbe kommt von der gleichnamigen Hauptkategorie im Keller)':'Subkategorie'}</label>
-  <input type="text" id="esub" value="${esc(d.sub)}" placeholder="${isBZ?'z. B. Herz-Kreislauf':'z. B. Betablocker'}"${isBZ?' list="catlist"':''}>${isBZ?`<datalist id="catlist">${[...new Set(Object.entries(state.cats).filter(([k,v])=>!k.startsWith('~')&&k!=='BZ'&&v).map(([k,v])=>v))].map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`:''}
+  <label class="mute" for="esub">${isBZ?'Kategorie':'Subkategorie'}</label>
+  <input type="text" id="esub" value="${esc(d.sub)}" placeholder="${isBZ?'z. B. Herz-Kreislauf':'z. B. Betablocker'}"${isBZ?' list="catlist"':''}>${isBZ?`<datalist id="catlist">${[...new Set(Object.entries(state.cats).filter(([k,v])=>!k.startsWith('~')&&k!=='BZ'&&v).map(([k,v])=>v))].map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`:''}${isBZ?`<div class="mute" style="margin-top:8px">Farbe</div><div class="sws">${SWATCHES.map(k=>`<button class="sw${colorOf(sel)===k?' on':''}" data-sw="${k}" data-b="${sel}" style="background:${k}" aria-label="Farbe ${k}"></button>`).join('')}<button class="sw auto${colorOf(sel)?'':' on'}" data-sw="" data-b="${sel}">Keine</button></div>`:''}
   <label class="mute" for="emeds" style="display:block;margin-top:8px">Präparate (eins pro Zeile)</label>
   <textarea id="emeds">${esc(d.meds.join('\n'))}</textarea>
   <p class="mute" style="margin:6px 0 0">Enter bei „Subkategorie“ springt zu den Präparaten. Dort: Enter = neue Zeile, zweimal Enter = speichern und weiter zum nächsten Fach. Änderungen werden außerdem automatisch gespeichert, sobald du ein anderes Feld oder Fach antippst.</p>
@@ -460,6 +459,8 @@ $('main').addEventListener('change',e=>{
   if(e.target.classList.contains('cat')){const v=e.target.value.trim();if(v)state.cats[e.target.dataset.b]=v;else delete state.cats[e.target.dataset.b];save();$('json').value=JSON.stringify(state)}
 });
 $('editor').addEventListener('click',e=>{
+  const sw=e.target.closest('[data-sw]');
+  if(sw){if(sw.dataset.sw)state.cats['~farbe:'+sw.dataset.b]=sw.dataset.sw;else delete state.cats['~farbe:'+sw.dataset.b];save();renderResults();render();return}
   if(e.target.id==='eclose'){sel=null;render()}
   if(e.target.id==='ecopy'){
     const f=formData(); clip={sub:f.sub,meds:f.meds}; $('epaste').disabled=false;$('eappend').disabled=false;$('clipinfo').textContent='Zwischenablage: '+(f.sub||f.meds[0]||'(Inhalt)')+' ('+f.meds.length+' Präparate)';
@@ -475,7 +476,7 @@ $('editor').addEventListener('click',e=>{
   if(e.target.id==='emeds2'){const d=state.cells[sel];pick={cell:sel,meds:d?[...d.meds]:[],picked:new Set()};renderPick();$('pickbox').scrollIntoView({behavior:'smooth',block:'nearest'})}
   if(e.target.id==='esave'){
     const sub=$('esub').value.trim(), meds=$('emeds').value.split('\n').map(s=>s.trim()).filter(Boolean);
-    if(sub||meds.length)state.cells[sel]={sub,meds};else delete state.cells[sel];
+    if(sub||meds.length)state.cells[sel]={sub,meds};else{delete state.cells[sel];if(/^BZ-/.test(sel))delete state.cats['~farbe:'+sel]}
     save(); renderResults(); render();
   }
 });
@@ -547,9 +548,9 @@ function flushEdit(){
   if(!sel||view==='top'||editSel!==sel||!$('esub')||!$('emeds'))return;
   const f=formData(), cur=state.cells[sel]||{sub:'',meds:[]};
   if(f.sub===(cur.sub||'')&&f.meds.join('\n')===cur.meds.join('\n'))return;
-  if(f.sub||f.meds.length)state.cells[sel]=f;else delete state.cells[sel];
+  if(f.sub||f.meds.length)state.cells[sel]=f;else{delete state.cells[sel];if(/^BZ-/.test(sel))delete state.cats['~farbe:'+sel]}
   save();
-  const el=document.querySelector(`#main [data-cell="${sel}"]`); if(el){el.innerHTML=cellInner(state.cells[sel]||{sub:'',meds:[]},sel); if(/^BZ-/.test(sel)){const t=bzTint((state.cells[sel]||{}).sub); if(t)el.style.setProperty('--tint',t); else el.style.removeProperty('--tint')}}
+  const el=document.querySelector(`#main [data-cell="${sel}"]`); if(el){el.innerHTML=cellInner(state.cells[sel]||{sub:'',meds:[]},sel); if(/^BZ-/.test(sel)){const t=bzTint(sel); if(t)el.style.setProperty('--tint',t); else el.style.removeProperty('--tint')}}
   renderResults(); $('json').value=JSON.stringify(state);
   const m=$('esaved'); if(m)m.textContent='✓ automatisch gespeichert';
 }
