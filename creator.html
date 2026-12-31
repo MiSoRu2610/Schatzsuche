@@ -94,7 +94,7 @@ details summary{cursor:pointer;font-weight:600}
 .bz{display:block;width:100%;margin-top:16px;text-align:left;padding:12px 14px 14px;border:4px solid var(--ink);border-top-width:8px;border-radius:6px;background:var(--bzfill,var(--shelf))}
 .bz b{display:block;font-size:15px}.bz span{display:block;color:var(--mute);font-size:13px;margin-top:2px}
 .bz.hit{border-color:var(--hit);box-shadow:0 0 0 3px color-mix(in srgb,var(--hit) 40%,transparent)}
-.cell.big{min-height:180px;padding:12px 14px}
+.cell.big{min-height:64px;padding:10px 12px}
 .cell.big span.li{font-size:14px;margin:0 0 3px;color:var(--ink)}
 .block.bzblock{flex:1 1 100%}
 </style>
@@ -188,7 +188,7 @@ const TALL=['HR4','HR3','HR2','HR1','HR5']; // Regal 1..5; IDs bleiben stabil, d
 TALL.forEach((id,k)=>hb.push({id,label:`Hauptgang Regal ${k+1} (hoch)`,cols:1,rows:k===0?6:HR_ROWS})); // Regal 1 hat 6 Böden
 for(let i=HL;i>=1;i--)hb.push({id:`HL${i}`,label:`Hauptgang Schrank ${HL+1-i} (klein)`,cols:2,rows:HL_ROWS});
 addView('HG','Hauptgang-Regale',hb.slice().reverse());
-addView('BZ','Im Behandlungszimmer',[{id:'BZ',label:'Im Behandlungszimmer',cols:1,rows:1}]); // freie Liste ohne Etagen (Zelle BZ-1-1) // Blick auf die Regale: links Schrank 3 ... rechts Regal 1
+addView('BZ','Im Behandlungszimmer',[{id:'BZ',label:'Im Behandlungszimmer',cols:1,rows:40}]); // freie Kategorien ohne Etagen (Zellen BZ-1-n) // Blick auf die Regale: links Schrank 3 ... rechts Regal 1
 
 // ---- Daten ----
 const seed=()=>({
@@ -214,7 +214,7 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
 const parse=id=>{const m=id.match(/^(.*)-(\d+)-(\d+)$/);return{block:m[1],col:+m[2],row:+m[3]}};
 function locLabel(id){const p=parse(id),b=blocks[p.block];
-  if(p.block==='BZ')return b.label;
+  if(p.block==='BZ'){const sb=(state.cells[id]||{}).sub;return b.label+(sb?' · '+sb:'')}
   return `${b.label}${b.cols>1?` · ${/^HL/.test(p.block)?(p.col===1?'linke Spalte':'rechte Spalte'):'Spalte '+p.col}`:''} · Fach ${p.row} (von oben)`;}
 function hue(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h}
 // ---- Farben (gespeichert in cats unter "~farbe:<Block>", damit alle Sync-/Sicherungswege sie mitnehmen) ----
@@ -264,7 +264,7 @@ const hitCells=()=>new Set(hits.map(h=>h.cell));
 const hitBlocks=()=>new Set(hits.map(h=>parse(h.cell).block));
 
 // ---- Draufsicht ----
-function bzCard(){const d=state.cells['BZ-1-1']||{meds:[]},n=d.meds.length,k=colorOf('BZ');
+function bzCard(){const n=Object.entries(state.cells).filter(([k])=>/^BZ-/.test(k)).reduce((a,[,d])=>a+(d.meds?d.meds.length:0),0),k=colorOf('BZ');
   return `<button class="bz${hitBlocks().has('BZ')?' hit':''}" data-view="BZ" style="${k?`--bzfill:${rgbaOf(k,.5)}`:''}"><b>Im Behandlungszimmer</b><span>${n?`${n} Präparat${n>1?'e':''}`:'Noch leer'} · antippen für die Liste</span></button>`}
 function renderTop(){
   const hbk=hitBlocks(), dim=q&&hbk.size?' dim':'';
@@ -334,12 +334,22 @@ $('main').addEventListener('click',e=>{
 const isRightSide=id=>/^G\d+-R$/.test(id);
 const colOrder=b=>{const a=[];for(let c=1;c<=b.cols;c++)a.push(c);return isRightSide(b.id)?a.reverse():a};
 const colHdr=b=>`<div class="colhdr" style="grid-template-columns:repeat(${b.cols},1fr)">${colOrder(b).map(c=>`<span>${colName(b.id,c)}</span>`).join('')}</div>`;
-const sideNote=v=>v.id==='BZ'?'<p class="sidenote">Medikamente, die nur im Behandlungszimmer aufbewahrt werden. Eine freie Liste, ohne Etagen.</p>':/^G\d+-[LR]$/.test(v.id)?`<p class="sidenote"><b>Du stehst im Gang und schaust auf die ${isRightSide(v.id)?'rechte':'linke'} Gangseite:</b> ${isRightSide(v.id)?'links Spalte 4, rechts Spalte 1':'links Spalte 1, rechts Spalte 4'}. Fach 1 = oben.</p>`:'';
+const sideNote=v=>v.id==='BZ'?'<p class="sidenote">Medikamente, die nur im Behandlungszimmer aufbewahrt werden. Freie Kategorien, ohne Etagen. Die Farbe kommt von der gleichnamigen Hauptkategorie im Keller.</p>':/^G\d+-[LR]$/.test(v.id)?`<p class="sidenote"><b>Du stehst im Gang und schaust auf die ${isRightSide(v.id)?'rechte':'linke'} Gangseite:</b> ${isRightSide(v.id)?'links Spalte 4, rechts Spalte 1':'links Spalte 1, rechts Spalte 4'}. Fach 1 = oben.</p>`:'';
 
 // ---- Frontansicht ----
+// ---- Behandlungszimmer: Kategorien (je Kategorie ein Eintrag BZ-1-<n>), Farbe aus gleichnamiger Keller-Hauptkategorie ----
+const BZ_EDIT=true;
+function bzTint(name){const n=norm((name||'').trim());if(!n)return '';let auto=null;
+  for(const id of Object.keys(blocks)){if(id==='BZ')continue;const c=state.cats[id];if(c&&norm(c.trim())===n){const k=colorOf(id);if(k)return rgbaOf(k,.3);if(!auto)auto=c}}
+  return auto?`hsl(${hue(auto)} 55% 60% / .3)`:''}
+const bzStyle=name=>{const t=bzTint(name);return t?` style="--tint:${t}"`:''};
+const rowList=b=>{const a=[];
+  if(b.id!=='BZ'){for(let r=1;r<=b.rows;r++)a.push(r);return a}
+  let mx=0;for(let r=1;r<=b.rows;r++){const d=state.cells[`BZ-1-${r}`];if(d&&((d.sub&&d.sub.trim())||(d.meds&&d.meds.length))){a.push(r);mx=r}}
+  if(BZ_EDIT&&mx<b.rows)a.push(mx+1);return a};
 // Kachel: nur Titel + Anzahl (Details per Antippen)
 const cellInner=(d,id)=>{
-  if(id&&/^BZ-/.test(id)){const k=d.meds.length;return (d.sub?`<b>${esc(d.sub)}</b>`:'')+(k?d.meds.map(m=>`<span class="li">• ${esc(m)}</span>`).join(''):`<span class="n nomed">${'Noch nichts eingetragen. Zum Eintragen antippen.'}</span>`)}
+  if(id&&/^BZ-/.test(id)){if(!d.sub&&!d.meds.length)return `<span class="n nomed">+ Neue Kategorie anlegen</span>`;return `<b>${esc(d.sub||'Ohne Kategorie')}</b>`+d.meds.map(m=>`<span class="li">• ${esc(m)}</span>`).join('')}
   const n=d.meds.length,cnt=n?`${n} Präparat${n>1?'e':''}`:'';
   if(d.sub)return `<b>${esc(d.sub)}</b>${cnt?`<span class="n">${cnt}</span>`:''}`;
   if(n)return `<b>${esc(d.meds.slice(0,2).join(', '))}${n>2?' …':''}</b><span class="n">${cnt}</span>`;
@@ -354,18 +364,20 @@ function renderView(){
     const b=blocks[bid];
     h+=`<div class="block${bid==='BZ'?' bzblock':b.cols===1?' narrow':(hs?' wide':'')}" data-bid="${bid}"${tintStyle(bid)}>`;
     if(v.blocks.length>1)h+=`<div class="mute">${esc(b.label)}</div>`;
-    h+=`<input type="text" class="cat" data-b="${bid}" value="${esc(state.cats[bid]||'')}" placeholder="Hauptkategorie" aria-label="Hauptkategorie ${esc(b.label)}">`;
+    if(bid!=='BZ'){h+=`<input type="text" class="cat" data-b="${bid}" value="${esc(state.cats[bid]||'')}" placeholder="Hauptkategorie" aria-label="Hauptkategorie ${esc(b.label)}">`;
     {const cur=colorOf(bid), isG=/^G\d/.test(bid);
      h+=`<details class="swd"><summary>Farbe${cur?` <span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${cur};vertical-align:-1px"></span>`:''}</summary><div class="sws">${SWATCHES.map(k=>`<button class="sw${cur===k?' on':''}" data-sw="${k}" data-b="${bid}" style="background:${k}" aria-label="Farbe ${k}"></button>`).join('')}<button class="sw auto${cur?'':' on'}" data-sw="" data-b="${bid}">Automatisch</button></div>${isG?`<label class="mute" style="display:block;margin-top:6px"><input type="checkbox" id="colboth"${colBoth?' checked':''}> auch andere Gangseite</label>`:''}</details>`;}
+    }
     h+=`${b.cols>1?`<div class="gs" data-gs="${bid}"><div class="gsin" style="--n:${b.cols}">${colHdr(b)}`:''}<div class="grid" style="grid-template-columns:repeat(${b.cols},1fr)">`;
-    for(let r=1;r<=b.rows;r++)for(const c of colOrder(b)){
+    for(const r of rowList(b))for(const c of colOrder(b)){
       const id=`${bid}-${c}-${r}`, d=state.cells[id]||{sub:'',meds:[]};
       const cls='cell'+(/^BZ-/.test(id)?' big':'')+(hc.has(id)?' hit':'')+(sel===id?' sel':'')+(moving===id?' moving':'');
-      h+=`<button class="${cls}" data-cell="${id}" aria-label="${esc(locLabel(id))}">${cellInner(d,id)}</button>`;
+      h+=`<button class="${cls}" data-cell="${id}"${/^BZ-/.test(id)?bzStyle(d.sub):''} aria-label="${esc(locLabel(id))}">${cellInner(d,id)}</button>`;
     }
     h+=`</div>${b.cols>1?'</div></div>':''}</div>`;
   }
   h+=`</div>${hs?'</div>':''}<p class="axis">${hs?'Blick von der Mitte auf die Regale: ganz rechts Regal 1, links davon Regal 2 usw., ganz links Schrank 3. Mit dem Finger seitlich wischen. ':''}${hs?'':'Seitlich wischen für die weiteren Spalten. '}Fach 1 = oben. Antippen: bearbeiten, kopieren, einfügen. Gedrückt halten: Inhalt verschieben.</p>`;
+  if(view==='BZ')h=h.replace(/<p class="axis">[\s\S]*$/,'<p class="axis">Kategorie antippen: bearbeiten, kopieren, einfügen. Gedrückt halten: Inhalt verschieben. Die Farbe kommt von der gleichnamigen Hauptkategorie im Keller.</p>');
   $('main').innerHTML=h;
   const sc=document.querySelector('#main .hscroll');
   if(sc){sc.scrollLeft=hpos<0?(focusBlock?centerPos(sc,focusBlock):sc.scrollWidth):hpos; focusBlock=null; const ar=document.getElementById('harrow'); if(ar){const upd=()=>{ar.style.display=sc.scrollLeft<=2?'none':''}; sc.addEventListener('scroll',upd,{passive:true}); upd(); ar.onclick=()=>sc.scrollBy({left:-160,behavior:'smooth'})} if(sel&&sel!==lastSel){const tg=sc.querySelector('.cell.sel');if(tg)tg.scrollIntoView({inline:'center',block:'nearest'})}}
@@ -377,12 +389,12 @@ function renderEditor(){
   const ed=$('editor');
   if(!sel||view==='top'){ed.hidden=true;return}
   const d=state.cells[sel]||{sub:'',meds:[]};
-  ed.hidden=false; editSel=sel;
+  ed.hidden=false; editSel=sel; const isBZ=/^BZ-/.test(sel);
   ed.innerHTML=`<h2>${esc(locLabel(sel))}</h2>
   <div class="row" style="margin-bottom:8px"><button id="ecopy">Kopieren</button><button id="epaste"${clip?'':' disabled'}>Einfügen</button><button id="eappend"${clip?'':' disabled'}>Anhängen</button><button id="emove">Ganzes Fach verschieben</button><button id="emeds2">Einzelne Präparate verschieben</button></div>
   <p class="mute" id="clipinfo" style="margin:0 0 8px">Zwischenablage: ${clip?esc(clip.sub||clip.meds[0]||'(Inhalt)')+' ('+clip.meds.length+' Präparate)':'leer'}</p>
-  <label class="mute" for="esub">Subkategorie</label>
-  <input type="text" id="esub" value="${esc(d.sub)}" placeholder="z. B. Betablocker">
+  <label class="mute" for="esub">${isBZ?'Kategorie (Farbe kommt von der gleichnamigen Hauptkategorie im Keller)':'Subkategorie'}</label>
+  <input type="text" id="esub" value="${esc(d.sub)}" placeholder="${isBZ?'z. B. Herz-Kreislauf':'z. B. Betablocker'}"${isBZ?' list="catlist"':''}>${isBZ?`<datalist id="catlist">${[...new Set(Object.entries(state.cats).filter(([k,v])=>!k.startsWith('~')&&k!=='BZ'&&v).map(([k,v])=>v))].map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`:''}
   <label class="mute" for="emeds" style="display:block;margin-top:8px">Präparate (eins pro Zeile)</label>
   <textarea id="emeds">${esc(d.meds.join('\n'))}</textarea>
   <p class="mute" style="margin:6px 0 0">Enter bei „Subkategorie“ springt zu den Präparaten. Dort: Enter = neue Zeile, zweimal Enter = speichern und weiter zum nächsten Fach. Änderungen werden außerdem automatisch gespeichert, sobald du ein anderes Feld oder Fach antippst.</p>
@@ -537,7 +549,7 @@ function flushEdit(){
   if(f.sub===(cur.sub||'')&&f.meds.join('\n')===cur.meds.join('\n'))return;
   if(f.sub||f.meds.length)state.cells[sel]=f;else delete state.cells[sel];
   save();
-  const el=document.querySelector(`#main [data-cell="${sel}"]`); if(el)el.innerHTML=cellInner(state.cells[sel]||{sub:'',meds:[]},sel);
+  const el=document.querySelector(`#main [data-cell="${sel}"]`); if(el){el.innerHTML=cellInner(state.cells[sel]||{sub:'',meds:[]},sel); if(/^BZ-/.test(sel)){const t=bzTint((state.cells[sel]||{}).sub); if(t)el.style.setProperty('--tint',t); else el.style.removeProperty('--tint')}}
   renderResults(); $('json').value=JSON.stringify(state);
   const m=$('esaved'); if(m)m.textContent='✓ automatisch gespeichert';
 }
